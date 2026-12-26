@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { formatSupabaseActionError, toFixedString } from "@/lib/finance";
+import {
+  formatSupabaseActionError,
+  roundTo,
+  toFixedString,
+  toNum,
+  validateCashSufficiency,
+} from "@/lib/finance";
+import type { AssetClass, PriceProvider } from "@/types/database";
 
 const createPortfolioSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
@@ -194,6 +201,341 @@ export async function updatePortfolioAction(
     ok: true,
     message: "บันทึกการตั้งค่าพอร์ตเรียบร้อยแล้ว",
     data: { version: data.version },
+  };
+}
+
+const addHoldingSchema = z.object({
+  portfolio_id: z.string().uuid("กรุณาเลือกพอร์ต"),
+  symbol: z
+    .string()
+    .trim()
+    .min(1, "กรุณาระบุสัญลักษณ์สินทรัพย์ เช่น WMT, AAPL")
+    .max(30)
+    .transform((s) => s.toUpperCase()),
+  name: z.string().trim().max(120).optional().nullable(),
+  asset_class: z.enum([
+    "us_stock",
+    "us_etf",
+    "gold_bar",
+    "gold_ornament",
+    "silver",
+    "manual_asset",
+  ]),
+  quantity: z.coerce.number().positive("จำนวนสินทรัพย์ต้องมากกว่า 0"),
+  avg_cost: z.coerce.number().min(0, "ต้นทุนต่อหน่วยต้องไม่ติดลบ"),
+  total_cost: z.coerce.number().positive("ต้นทุนรวมต้องมากกว่า 0"),
+  currency: z.enum(["USD", "THB"]),
+  fx_rate_to_base: z.coerce.number().positive().optional().nullable(),
+  trade_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "รูปแบบวันที่ไม่ถูกต้อง"),
+  making_charge: z.coerce.number().min(0).optional().default(0),
+  mode: z.enum(["opening_balance", "buy_from_cash"]).default("opening_balance"),
+  cash_account_id: z.string().uuid().optional().nullable(),
+  notes: z.string().trim().max(400).optional().nullable(),
+});
+
+function getDefaultPriceProvider(assetClass: AssetClass): PriceProvider {
+  switch (assetClass) {
+    case "us_stock":
+    case "us_etf":
+      return "finnhub";
+    case "gold_bar":
+    case "gold_ornament":
+      return "gta_th";
+    case "silver":
+      return "yahoo";
+    case "manual_asset":
+      return "manual";
+  }
+}
+
+export async function addHoldingToPortfolioAction(
+  payload: z.input<typeof addHoldingSchema>
+): Promise<ActionResult<{ assetId: string; symbol: string }>> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, message: "ยังไม่ได้เชื่อมต่อ Supabase (.env.local)" };
+  }
+  const parsed = addHoldingSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "ข้อมูลสินทรัพย์ไม่ถูกต้อง" };
+  }
+
+  const d = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    return { ok: false, message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+  }
+
+  // 1. Find or create the asset in public.assets
+  const { data: existingAsset, error: findAssetErr } = await supabase
+    .from("assets")
+    .select("id, symbol")
+    .eq("user_id", user.id)
+    .eq("symbol", d.symbol)
+    .eq("asset_class", d.asset_class)
+    .maybeSingle();
+
+  if (findAssetErr) {
+    console.error("[addHoldingToPortfolioAction:findAsset]", findAssetErr);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(findAssetErr, "ไม่สามารถตรวจสอบข้อมูลสินทรัพย์ได้"),
+    };
+  }
+
+  let assetId = existingAsset?.id ?? "";
+  if (!assetId) {
+    const isPrecious =
+      d.asset_class === "gold_bar" ||
+      d.asset_class === "gold_ornament" ||
+      d.asset_class === "silver";
+
+    const { data: createdAsset, error: createAssetErr } = await supabase
+      .from("assets")
+      .insert({
+        user_id: user.id,
+        symbol: d.symbol,
+        name: d.name && d.name.length > 0 ? d.name : d.symbol,
+        asset_class: d.asset_class,
+        exchange:
+          d.asset_class === "us_stock" || d.asset_class === "us_etf"
+            ? "US"
+            : d.asset_class === "gold_bar" || d.asset_class === "gold_ornament"
+              ? "GTA"
+              : null,
+        currency: d.currency,
+        purity:
+          d.asset_class === "gold_bar" || d.asset_class === "gold_ornament"
+            ? "0.9650"
+            : d.asset_class === "silver"
+              ? "0.9990"
+              : null,
+        weight_unit: isPrecious
+          ? d.asset_class === "silver"
+            ? "troy_oz"
+            : "baht_gold"
+          : null,
+        price_provider: getDefaultPriceProvider(d.asset_class),
+      })
+      .select("id")
+      .single();
+
+    if (createAssetErr || !createdAsset) {
+      console.error("[addHoldingToPortfolioAction:createAsset]", createAssetErr);
+      return {
+        ok: false,
+        message: formatSupabaseActionError(createAssetErr, "ไม่สามารถสร้างสินทรัพย์ใหม่ได้"),
+      };
+    }
+    assetId = createdAsset.id;
+  }
+
+  const totalCost = roundTo(d.total_cost, 8);
+  const makingCharge = roundTo(d.making_charge, 8);
+  const grossBuy = roundTo(Math.max(0, totalCost - makingCharge), 8);
+  const unitPrice = d.avg_cost > 0 ? roundTo(d.avg_cost, 8) : roundTo(grossBuy / d.quantity, 8);
+  const fxStr = d.fx_rate_to_base ? toFixedString(d.fx_rate_to_base, 8) : null;
+
+  if (d.mode === "opening_balance") {
+    // 2A. Find or create a matching currency wallet in this portfolio
+    const { data: matchingWallets } = await supabase
+      .from("cash_accounts")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("portfolio_id", d.portfolio_id)
+      .eq("currency", d.currency)
+      .eq("is_archived", false)
+      .order("created_at", { ascending: true });
+
+    let walletId =
+      matchingWallets?.find((w) => w.wallet_role === "main")?.id ??
+      matchingWallets?.[0]?.id ??
+      "";
+
+    if (!walletId) {
+      const { data: createdWallet, error: walletErr } = await supabase
+        .from("cash_accounts")
+        .insert({
+          user_id: user.id,
+          portfolio_id: d.portfolio_id,
+          name: `เงินสดหลัก (${d.currency})`,
+          wallet_role: "main",
+          currency: d.currency,
+          current_balance: "0.00000000",
+        })
+        .select("id")
+        .single();
+
+      if (walletErr || !createdWallet) {
+        console.error("[addHoldingToPortfolioAction:createWallet]", walletErr);
+        return {
+          ok: false,
+          message: formatSupabaseActionError(
+            walletErr,
+            "ไม่สามารถสร้างกระเป๋าเงินสดรองรับการยกยอดได้"
+          ),
+        };
+      }
+      walletId = createdWallet.id;
+    }
+
+    // Insert paired deposit (increases Net Invested Capital, net cash delta = 0 with buy)
+    const { data: depositTx, error: depErr } = await supabase
+      .from("transactions")
+      .insert({
+        user_id: user.id,
+        portfolio_id: d.portfolio_id,
+        cash_account_id: walletId,
+        tx_type: "deposit",
+        trade_date: d.trade_date,
+        gross_amount: toFixedString(totalCost, 8),
+        net_amount: toFixedString(totalCost, 8),
+        currency: d.currency,
+        fx_rate_to_base: fxStr,
+        notes: `ยกยอดต้นทุนสินทรัพย์: ${d.symbol}`,
+      })
+      .select("id")
+      .single();
+
+    if (depErr || !depositTx) {
+      console.error("[addHoldingToPortfolioAction:deposit]", depErr);
+      return {
+        ok: false,
+        message: formatSupabaseActionError(depErr, "ไม่สามารถบันทึกเงินต้นสำหรับยกยอดได้"),
+      };
+    }
+
+    // Insert buy leg
+    const { error: buyErr } = await supabase.from("transactions").insert({
+      user_id: user.id,
+      portfolio_id: d.portfolio_id,
+      cash_account_id: walletId,
+      asset_id: assetId,
+      tx_type: "buy",
+      trade_date: d.trade_date,
+      quantity: toFixedString(d.quantity, 8),
+      unit_price: toFixedString(unitPrice, 8),
+      gross_amount: toFixedString(grossBuy, 8),
+      making_charge: toFixedString(makingCharge, 8),
+      net_amount: toFixedString(totalCost, 8),
+      currency: d.currency,
+      fx_rate_to_base: fxStr,
+      notes: d.notes || `ยกยอดสินทรัพย์ ${d.symbol}`,
+    });
+
+    if (buyErr) {
+      console.error("[addHoldingToPortfolioAction:buy]", buyErr);
+      // Rollback paired deposit so ledger stays balanced
+      await supabase
+        .from("transactions")
+        .update({ is_deleted: true, deleted_at: new Date().toISOString() })
+        .eq("id", depositTx.id)
+        .eq("user_id", user.id);
+      return {
+        ok: false,
+        message: formatSupabaseActionError(buyErr, "ไม่สามารถบันทึกรายการถือครองสินทรัพย์ได้"),
+      };
+    }
+  } else {
+    // 2B. Buy directly from existing cash wallet (strict non-negative cash check)
+    if (!d.cash_account_id) {
+      return { ok: false, message: "กรุณาเลือกกระเป๋าเงินสดที่จะตัดยอดซื้อ" };
+    }
+
+    const { data: wallet, error: walletFetchErr } = await supabase
+      .from("cash_accounts")
+      .select("*")
+      .eq("id", d.cash_account_id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (walletFetchErr || !wallet) {
+      return {
+        ok: false,
+        message: formatSupabaseActionError(walletFetchErr, "ไม่พบกระเป๋าเงินสดที่เลือก"),
+      };
+    }
+
+    if (wallet.currency !== d.currency) {
+      return {
+        ok: false,
+        message: `สกุลเงินของกระเป๋า (${wallet.currency}) ไม่ตรงกับสกุลเงินสินทรัพย์ (${d.currency})`,
+      };
+    }
+
+    const check = validateCashSufficiency(wallet.current_balance, totalCost);
+    if (!check.sufficient) {
+      return {
+        ok: false,
+        message: `ยอดเงินสดใน "${wallet.name}" ไม่เพียงพอ (คงเหลือ ${check.currentBalance.toFixed(2)} ขาดอีก ${check.shortfall.toFixed(2)} ${wallet.currency}) — สามารถติ๊ก "ยกยอดสินทรัพย์ที่ถืออยู่แล้ว" หรือไปเติมเงินในหน้าเงินสด`,
+      };
+    }
+
+    const nextBalance = roundTo(check.currentBalance - totalCost, 8);
+    const { data: updatedWallet, error: updWalletErr } = await supabase
+      .from("cash_accounts")
+      .update({ current_balance: toFixedString(nextBalance, 8) })
+      .eq("id", wallet.id)
+      .eq("user_id", user.id)
+      .eq("version", wallet.version)
+      .select("id")
+      .maybeSingle();
+
+    if (updWalletErr || !updatedWallet) {
+      return {
+        ok: false,
+        conflict: !updWalletErr,
+        message: updWalletErr
+          ? formatSupabaseActionError(updWalletErr, "ไม่สามารถตัดยอดกระเป๋าเงินสดได้")
+          : "ยอดเงินสดเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชแล้วลองใหม่",
+      };
+    }
+
+    const { error: buyErr } = await supabase.from("transactions").insert({
+      user_id: user.id,
+      portfolio_id: d.portfolio_id,
+      cash_account_id: wallet.id,
+      asset_id: assetId,
+      tx_type: "buy",
+      trade_date: d.trade_date,
+      quantity: toFixedString(d.quantity, 8),
+      unit_price: toFixedString(unitPrice, 8),
+      gross_amount: toFixedString(grossBuy, 8),
+      making_charge: toFixedString(makingCharge, 8),
+      net_amount: toFixedString(totalCost, 8),
+      currency: d.currency,
+      fx_rate_to_base: fxStr,
+      notes: d.notes || null,
+    });
+
+    if (buyErr) {
+      console.error("[addHoldingToPortfolioAction:buyFromCash]", buyErr);
+      await supabase
+        .from("cash_accounts")
+        .update({ current_balance: wallet.current_balance })
+        .eq("id", wallet.id)
+        .eq("user_id", user.id);
+      return {
+        ok: false,
+        message: formatSupabaseActionError(buyErr, "ไม่สามารถบันทึกรายการซื้อได้"),
+      };
+    }
+  }
+
+  revalidatePath(`/portfolios/${d.portfolio_id}`);
+  revalidatePath("/portfolios");
+  revalidatePath("/cash");
+  revalidatePath("/assets");
+  revalidatePath("/transactions");
+  revalidatePath("/");
+
+  return {
+    ok: true,
+    message: `เพิ่ม ${d.symbol} เข้าพอร์ตเรียบร้อยแล้ว`,
+    data: { assetId, symbol: d.symbol },
   };
 }
 

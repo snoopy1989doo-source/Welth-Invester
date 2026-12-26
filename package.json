@@ -1,6 +1,6 @@
 {
   "name": "wealth-investor",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Personal multi-portfolio wealth & investment ledger with Supabase Realtime and TradingView Lightweight Charts",
   "scripts": {
