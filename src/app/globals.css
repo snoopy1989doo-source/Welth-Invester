@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Dark Luxury FinTech Palette (Dime Readability + Old Money Impasto Tone) */
+  --color-obsidian: #0a0d12;
+  --color-slate-surface: #121722;
+  --color-slate-elevated: #182030;
+  --color-prussian: #1b365d;
+  --color-gold: #d4af37;
+  --color-gold-soft: #f2d479;
+  --color-emerald-profit: #10b981;
+  --color-crimson-loss: #ef4444;
+  --color-ink-primary: #f8fafc;
+  --color-ink-secondary: #94a3b8;
+  --color-ink-muted: #64748b;
+
+  --font-sans: var(--font-inter), var(--font-noto-sans-thai), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #0a0d12;
+  color: #f8fafc;
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular numbers for financial alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle luxury card surface */
+.surface-card {
+  background-color: #121722;
+  border: 1px solid rgba(212, 175, 55, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

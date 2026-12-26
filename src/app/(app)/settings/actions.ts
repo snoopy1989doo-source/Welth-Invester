@@ -1,0 +1,97 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+const updateProfileSchema = z.object({
+  display_name: z.string().trim().min(1, "กรุณาระบุชื่อแสดงผล").max(80, "ชื่อแสดงผลยาวเกินไป"),
+  base_currency: z.enum(["THB", "USD"]),
+  timezone: z.string().trim().min(1, "กรุณาเลือกเขตเวลา"),
+  price_refresh_minutes: z.coerce
+    .number()
+    .refine((v): v is 5 | 15 | 60 => v === 5 || v === 15 || v === 60, {
+      message: "รอบอัปเดตราคาต้องเป็น 5, 15 หรือ 60 นาที",
+    }),
+  show_goal_card: z.boolean(),
+  version: z.coerce.number().int().positive(),
+});
+
+export interface SettingsActionResult {
+  ok: boolean;
+  message: string;
+  conflict?: boolean;
+  newVersion?: number;
+}
+
+export async function updateProfileSettingsAction(
+  payload: z.input<typeof updateProfileSchema>
+): Promise<SettingsActionResult> {
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      message: "ยังไม่ได้เชื่อมต่อ Supabase (.env.local) จึงยังไม่สามารถบันทึกการตั้งค่าลงฐานข้อมูลได้",
+    };
+  }
+
+  const parsed = updateProfileSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "ข้อมูลการตั้งค่าไม่ถูกต้อง",
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      ok: false,
+      message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง",
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({
+      display_name: parsed.data.display_name,
+      base_currency: parsed.data.base_currency,
+      timezone: parsed.data.timezone,
+      price_refresh_minutes: parsed.data.price_refresh_minutes,
+      show_goal_card: parsed.data.show_goal_card,
+    })
+    .eq("id", user.id)
+    .eq("version", parsed.data.version)
+    .select("version")
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      message: "ไม่สามารถบันทึกการตั้งค่าได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง",
+    };
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      conflict: true,
+      message:
+        "ตรวจพบการแก้ไขข้อมูลจากอุปกรณ์อื่น กรุณารีเฟรชหน้าเพื่อดึงข้อมูลล่าสุดก่อนบันทึกใหม่",
+    };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/");
+
+  return {
+    ok: true,
+    message: "บันทึกการตั้งค่าเริ่มต้นเรียบร้อยแล้ว",
+    newVersion: data.version,
+  };
+}
