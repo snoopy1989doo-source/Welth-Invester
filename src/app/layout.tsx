@@ -22,8 +22,11 @@ export const metadata: Metadata = {
     "เว็บแอปติดตามสินทรัพย์ การลงทุนหลายพอร์ต กระแสเงินสด และผลตอบแทนแบบเรียลไทม์",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/images/app-icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/images/app-icon-512.png", sizes: "512x512", type: "image/png" }],
   },
   appleWebApp: {
     capable: true,

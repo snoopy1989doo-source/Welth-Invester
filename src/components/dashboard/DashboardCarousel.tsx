@@ -145,7 +145,16 @@ export function DashboardCarousel({
       onKeyDown={handleKeyDown}
       className="surface-card relative overflow-hidden rounded-2xl focus:outline-none focus:ring-2 focus:ring-gold/35"
     >
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-prussian/40 via-transparent to-gold/10" />
+      {/* Bespoke impasto oil painting texture with dark left scrim for razor-sharp numbers */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-cover bg-right opacity-35"
+        style={{ backgroundImage: "url('/images/hero-impasto.jpg')" }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-surface/95 via-slate-surface/85 to-obsidian/50"
+      />
 
       <div className="relative flex flex-col gap-4 p-4 sm:p-6">
         {/* Top Bar: Slide Pill Tabs + Prev/Next Controls */}

@@ -1,5 +1,10 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.4.1 (2026-12-26) — อัปเกรดภาพลักษณ์ Dark Luxury (พื้นผิวสีน้ำมัน Impasto และไอคอนแอป PWA)
+- นำภาพวาดสีน้ำมันโทนน้ำเงินเข้ม-ทองจาก `Asset/Tone/360275_0.jpg` มาจัดทำเป็นพื้นหลังโปร่งแสงหน้าเข้าสู่ระบบ (`/login`) เพื่อประหยัดโทเค็น
+- สร้างภาพพื้นผิวสีน้ำมันนามธรรม (`public/images/hero-impasto.jpg`) ด้วย Nano Banana สำหรับพื้นหลัง Dashboard Carousel พร้อมเลเยอร์ gradient ให้ตัวเลขคมชัด
+- สร้างไอคอนแอป PWA (`app-icon-192.png`, `app-icon-512.png`) ตัวอักษร W ทอง-มรกต พร้อมอัปเดต `manifest.json`, `layout.tsx`, `AppShell.tsx` และ `/login`
+
 ## v1.4.0 (2026-12-26) — เพิ่ม Dashboard Carousel 5 สไลด์หลักบนหน้าภาพรวม
 
 - **Dashboard Overview Carousel 5 สไลด์ (`src/components/dashboard/DashboardCarousel.tsx`):** เพิ่มการ์ดภาพรวมแบบเลื่อนสไลด์บนหน้า Dashboard (`/`) ที่ซิงค์กับปุ่มสลับสกุลเงิน `THB / USD` และอัตราแลกเปลี่ยนสดครบทั้ง 5 สไลด์:

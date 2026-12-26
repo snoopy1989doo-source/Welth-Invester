@@ -76,8 +76,13 @@ export function AppShell({
       {/* Desktop Sidebar */}
       <aside className="hidden border-r border-gold/15 bg-slate-surface/80 lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col">
         <div className="flex h-16 items-center gap-3 border-b border-gold/10 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-gold/30 bg-gradient-to-br from-prussian to-obsidian text-gold shadow-sm">
-            <span className="text-sm font-bold tracking-tight">W</span>
+          <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-gold/35 shadow-sm">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/app-icon-192.png"
+              alt="Wealth Investor"
+              className="h-full w-full object-cover"
+            />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold tracking-tight text-ink-primary">
@@ -166,8 +171,13 @@ export function AppShell({
         {/* Top Header */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-gold/10 bg-obsidian/90 px-4 backdrop-blur-md sm:h-16 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/30 bg-gradient-to-br from-prussian to-obsidian text-xs font-bold text-gold lg:hidden">
-              W
+            <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-gold/35 lg:hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/app-icon-192.png"
+                alt="Wealth Investor"
+                className="h-full w-full object-cover"
+              />
             </div>
             <div>
               <h1 className="text-sm font-semibold text-ink-primary sm:text-base">
