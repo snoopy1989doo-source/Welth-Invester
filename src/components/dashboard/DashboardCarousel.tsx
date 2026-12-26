@@ -1,0 +1,618 @@
+"use client";
+
+import React, { useCallback, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+  Target,
+  Coins,
+  ArrowUpRight,
+  Sparkles,
+} from "lucide-react";
+import {
+  formatCurrency,
+  formatPercent,
+  getSignIndicator,
+  type PortfolioSummary,
+  type PositionSummary,
+} from "@/lib/finance";
+import { AssetLogo } from "@/components/ui/AssetLogo";
+import type { CurrencyCode } from "@/types/database";
+
+export interface DashboardCarouselProps {
+  displayCurrency: CurrencyCode;
+  usdToThb: number;
+  lastPriceFetchAt: string | null;
+  totalAssetsValue: number;
+  holdingsAndManualValue: number;
+  cashValueBase: number;
+  netInvestedCapital: number;
+  totalProfitBase: number;
+  simpleReturnPercent: number | null;
+  todayPlBase: number;
+  portfolios: PortfolioSummary[];
+  portfolioIcons: Record<string, string | null>;
+  bestPerformers: PositionSummary[];
+  worstPerformers: PositionSummary[];
+  cashThb: number;
+  cashUsd: number;
+  ytdNetInvested: number;
+  annualInvestmentGoal: number | null;
+  annualWealthGoal: number | null;
+  ytdNetDividendsBase: number;
+}
+
+const SLIDE_META = [
+  { id: "overview", shortLabel: "ภาพรวม", title: "ภาพรวมความมั่งคั่ง & วันนี้" },
+  { id: "portfolios", shortLabel: "รายพอร์ต", title: "สรุปรายพอร์ต (Portfolios Pulse)" },
+  { id: "movers", shortLabel: "หุ้นเด่น/ด้อย", title: "หุ้นเด่น & ตัวที่ต้องจับตา" },
+  { id: "cash", shortLabel: "เงินสด & FX", title: "เงินสดพร้อมใช้ & เรตแลกเงิน" },
+  { id: "goals", shortLabel: "เป้าหมาย & ปันผล", title: "เป้าหมายรายปี & ปันผลปีนี้" },
+] as const;
+
+export function DashboardCarousel({
+  displayCurrency,
+  usdToThb,
+  lastPriceFetchAt,
+  totalAssetsValue,
+  holdingsAndManualValue,
+  cashValueBase,
+  netInvestedCapital,
+  totalProfitBase,
+  simpleReturnPercent,
+  todayPlBase,
+  portfolios,
+  portfolioIcons,
+  bestPerformers,
+  worstPerformers,
+  cashThb,
+  cashUsd,
+  ytdNetInvested,
+  annualInvestmentGoal,
+  annualWealthGoal,
+  ytdNetDividendsBase,
+}: DashboardCarouselProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
+
+  const slideCount = SLIDE_META.length;
+
+  const goPrev = useCallback(() => {
+    setActiveIndex((prev) => (prev - 1 + slideCount) % slideCount);
+  }, [slideCount]);
+
+  const goNext = useCallback(() => {
+    setActiveIndex((prev) => (prev + 1) % slideCount);
+  }, [slideCount]);
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLElement>) {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      goPrev();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      goNext();
+    }
+  }
+
+  function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartX.current = touch.clientX;
+    touchStartY.current = touch.clientY;
+  }
+
+  function handleTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    if (touchStartX.current === null || touchStartY.current === null) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - touchStartX.current;
+    const dy = touch.clientY - touchStartY.current;
+    touchStartX.current = null;
+    touchStartY.current = null;
+
+    // Trigger swipe only if horizontal drag is clear and dominant over vertical scroll
+    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0) goNext();
+      else goPrev();
+    }
+  }
+
+  const totalPlSign = getSignIndicator(totalProfitBase);
+  const todayPlSign = getSignIndicator(todayPlBase);
+  const currentMeta = SLIDE_META[activeIndex];
+
+  const hasInvGoal = annualInvestmentGoal !== null && annualInvestmentGoal > 0;
+  const hasWealthGoal = annualWealthGoal !== null && annualWealthGoal > 0;
+  const invGoalPct = hasInvGoal
+    ? Math.min(Math.max((ytdNetInvested / annualInvestmentGoal) * 100, 0), 100)
+    : 0;
+  const wealthGoalPct = hasWealthGoal
+    ? Math.min(Math.max((totalAssetsValue / annualWealthGoal) * 100, 0), 100)
+    : 0;
+
+  return (
+    <section
+      aria-roledescription="carousel"
+      aria-label="สรุปภาพรวมความมั่งคั่ง 5 มุมมอง"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      className="surface-card relative overflow-hidden rounded-2xl focus:outline-none focus:ring-2 focus:ring-gold/35"
+    >
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-prussian/40 via-transparent to-gold/10" />
+
+      <div className="relative flex flex-col gap-4 p-4 sm:p-6">
+        {/* Top Bar: Slide Pill Tabs + Prev/Next Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="เลือกสไลด์ภาพรวม"
+            className="flex max-w-full flex-wrap items-center gap-1.5"
+          >
+            {SLIDE_META.map((slide, idx) => {
+              const selected = idx === activeIndex;
+              return (
+                <button
+                  key={slide.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveIndex(idx)}
+                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:text-xs ${
+                    selected
+                      ? "border-gold/50 bg-gold/20 text-gold-soft"
+                      : "border-gold/15 bg-obsidian/65 text-ink-secondary hover:border-gold/30 hover:text-ink-primary"
+                  }`}
+                >
+                  {slide.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="mr-1 hidden text-[11px] text-ink-muted tabular-nums sm:inline">
+              {activeIndex + 1} / {slideCount}
+            </span>
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="สไลด์ก่อนหน้า"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary transition-colors hover:border-gold/45 hover:text-gold-soft"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="สไลด์ถัดไป"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary transition-colors hover:border-gold/45 hover:text-gold-soft"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Active Slide Content (Touch-swipeable) */}
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          role="tabpanel"
+          aria-label={currentMeta.title}
+          className="min-h-[190px] w-full min-w-0"
+        >
+          {/* SLIDE 1: Wealth Overview & Today */}
+          {activeIndex === 0 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-3.5 w-3.5 text-gold" />
+                    <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
+                      {currentMeta.title}
+                    </p>
+                    <span className="rounded-md border border-gold/25 bg-obsidian/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold-soft">
+                      {displayCurrency}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-3xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-4xl">
+                    {formatCurrency(totalAssetsValue, displayCurrency)}
+                  </p>
+                  <p className="mt-1.5 text-xs text-ink-secondary tabular-nums">
+                    สินทรัพย์ลงทุน {formatCurrency(holdingsAndManualValue, displayCurrency)} • เงินสด{" "}
+                    {formatCurrency(cashValueBase, displayCurrency)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-gold/15 bg-obsidian/70 px-3.5 py-2.5 text-right tabular-nums">
+                  <p className="text-[11px] text-ink-secondary">กำไร/ขาดทุนวันนี้ (Today P/L)</p>
+                  <p className={`mt-1 text-lg font-bold ${todayPlSign.textClass}`}>
+                    {todayPlSign.symbol} {formatCurrency(Math.abs(todayPlBase), displayCurrency)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-gold/15 bg-obsidian/60 px-4 py-3">
+                  <p className="text-[11px] text-ink-secondary">เงินลงทุนสุทธิ (Net Invested Capital)</p>
+                  <p className="mt-1 text-lg font-semibold text-ink-primary tabular-nums">
+                    {formatCurrency(netInvestedCapital, displayCurrency)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-gold/15 bg-obsidian/60 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] text-ink-secondary">ผลตอบแทนรวม (Simple Return)</p>
+                    <span className={`text-xs font-semibold tabular-nums ${totalPlSign.textClass}`}>
+                      {totalPlSign.symbol}{" "}
+                      {simpleReturnPercent !== null
+                        ? formatPercent(Math.abs(simpleReturnPercent))
+                        : "N/A"}
+                    </span>
+                  </div>
+                  <p className={`mt-1 text-lg font-semibold tabular-nums ${totalPlSign.textClass}`}>
+                    {totalPlSign.symbol} {formatCurrency(Math.abs(totalProfitBase), displayCurrency)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* SLIDE 2: Portfolios Pulse */}
+          {activeIndex === 1 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
+                  {currentMeta.title} ({portfolios.length} พอร์ต)
+                </p>
+                <Link
+                  href="/portfolios"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
+                >
+                  ดูพอร์ตทั้งหมด
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {portfolios.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-gold/15 bg-obsidian/40 py-10 text-center text-xs text-ink-secondary">
+                  ยังไม่มีพอร์ตที่แสดงบน Dashboard
+                </p>
+              ) : (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {portfolios.slice(0, 4).map((p) => {
+                    const ind = getSignIndicator(p.totalProfitBase);
+                    const icon = portfolioIcons[p.portfolioId];
+                    return (
+                      <Link
+                        key={p.portfolioId}
+                        href={`/portfolios/${p.portfolioId}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-gold/15 bg-obsidian/70 px-3.5 py-3 transition-colors hover:border-gold/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gold/20 bg-slate-surface text-base">
+                            {icon ? icon : <Layers className="h-4 w-4 text-gold" />}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-ink-primary">
+                              {p.name}
+                            </p>
+                            <p className="truncate text-[11px] text-ink-muted">
+                              {p.positions.filter((pos) => pos.quantity > 0).length} สินทรัพย์
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <p className="text-sm font-semibold text-ink-primary">
+                            {formatCurrency(p.totalAssetsValue, displayCurrency)}
+                          </p>
+                          <p className={`text-[11px] font-medium ${ind.textClass}`}>
+                            {ind.symbol}{" "}
+                            {p.simpleReturnPercent !== null
+                              ? formatPercent(Math.abs(p.simpleReturnPercent))
+                              : formatCurrency(Math.abs(p.totalProfitBase), displayCurrency)}
+                          </p>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* SLIDE 3: Top Movers (Best & Worst Performers) */}
+          {activeIndex === 2 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
+                  {currentMeta.title}
+                </p>
+                <Link
+                  href="/assets"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
+                >
+                  ดูสินทรัพย์ทั้งหมด
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {bestPerformers.length === 0 && worstPerformers.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-gold/15 bg-obsidian/40 py-10 text-center text-xs text-ink-secondary">
+                  ยังไม่มีสินทรัพย์ที่ถือครองสำหรับจัดอันดับ
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-profit">
+                      <TrendingUp className="h-3.5 w-3.5" /> เด่นสุด (Top Gainers)
+                    </p>
+                    {bestPerformers.length === 0 ? (
+                      <p className="text-xs text-ink-muted">ยังไม่มีสินทรัพย์ที่เป็นบวก</p>
+                    ) : (
+                      bestPerformers.slice(0, 3).map((pos) => (
+                        <Link
+                          key={`c-best-${pos.portfolioId}-${pos.assetId}`}
+                          href={`/assets/${pos.assetId}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-obsidian/70 px-3 py-2 transition-colors hover:border-gold/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AssetLogo
+                              symbol={pos.symbol}
+                              assetClass={pos.assetClass}
+                              logoUrl={pos.logoUrl}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-ink-primary">
+                                {pos.symbol}
+                              </p>
+                              <p className="truncate text-[10px] text-ink-muted">{pos.name}</p>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <p className="text-xs font-semibold text-emerald-profit">
+                              +▲ {formatPercent(Math.abs(pos.unrealizedPlPercent ?? 0))}
+                            </p>
+                            <p className="text-[10px] text-ink-secondary">
+                              {formatCurrency(pos.marketValueBase, displayCurrency)}
+                            </p>
+                          </div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-crimson-loss">
+                      <TrendingDown className="h-3.5 w-3.5" /> ตัวที่ต้องจับตา (Top Losers)
+                    </p>
+                    {worstPerformers.length === 0 ? (
+                      <p className="text-xs text-ink-muted">ไม่มีสินทรัพย์ที่ขาดทุนในขณะนี้</p>
+                    ) : (
+                      worstPerformers.slice(0, 3).map((pos) => (
+                        <Link
+                          key={`c-worst-${pos.portfolioId}-${pos.assetId}`}
+                          href={`/assets/${pos.assetId}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-obsidian/70 px-3 py-2 transition-colors hover:border-gold/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AssetLogo
+                              symbol={pos.symbol}
+                              assetClass={pos.assetClass}
+                              logoUrl={pos.logoUrl}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-ink-primary">
+                                {pos.symbol}
+                              </p>
+                              <p className="truncate text-[10px] text-ink-muted">{pos.name}</p>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <p className="text-xs font-semibold text-crimson-loss">
+                              -▼ {formatPercent(Math.abs(pos.unrealizedPlPercent ?? 0))}
+                            </p>
+                            <p className="text-[10px] text-ink-secondary">
+                              {formatCurrency(pos.marketValueBase, displayCurrency)}
+                            </p>
+                          </div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* SLIDE 4: Cash Ready & Live FX Rate */}
+          {activeIndex === 3 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-gold" />
+                  <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
+                    {currentMeta.title}
+                  </p>
+                </div>
+                <Link
+                  href="/cash"
+                  className="inline-flex items-center gap-1 rounded-xl border border-gold/25 bg-obsidian/75 px-3 py-1 text-xs font-medium text-gold-soft transition-colors hover:border-gold/50"
+                >
+                  จัดการกระเป๋าเงินสด
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-gold/15 bg-obsidian/70 p-4">
+                  <p className="text-[11px] text-ink-secondary">
+                    เงินสดรวมทุกพอร์ต ({displayCurrency})
+                  </p>
+                  <p className="mt-1.5 text-xl font-bold text-ink-primary tabular-nums">
+                    {formatCurrency(cashValueBase, displayCurrency)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ink-muted">พร้อมใช้งานทันที</p>
+                </div>
+
+                <div className="rounded-xl border border-gold/15 bg-obsidian/70 p-4">
+                  <p className="text-[11px] text-ink-secondary">แยกตามสกุลเงิน (THB / USD)</p>
+                  <p className="mt-1.5 text-sm font-semibold text-ink-primary tabular-nums">
+                    THB: {formatCurrency(cashThb, "THB")}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-gold-soft tabular-nums">
+                    USD: {formatCurrency(cashUsd, "USD")}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-gold/25 bg-prussian/35 p-4">
+                  <p className="text-[11px] text-gold-soft">เรตแลกเปลี่ยนสด (USD/THB)</p>
+                  <p className="mt-1.5 text-xl font-bold text-ink-primary tabular-nums">
+                    ฿{usdToThb.toFixed(2)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ink-secondary tabular-nums">
+                    {lastPriceFetchAt
+                      ? `อัปเดต ${new Date(lastPriceFetchAt).toLocaleTimeString("th-TH", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`
+                      : "อัตราแลกเปลี่ยนล่าสุด"}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* SLIDE 5: Annual Goals & YTD Dividends */}
+          {activeIndex === 4 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Target className="h-4 w-4 text-gold" />
+                  <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
+                    {currentMeta.title}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href="/settings"
+                    className="text-xs font-medium text-ink-secondary hover:text-gold-soft"
+                  >
+                    ตั้งเป้าหมาย
+                  </Link>
+                  <span className="text-gold/30">•</span>
+                  <Link
+                    href="/dividends"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
+                  >
+                    ศูนย์ปันผล
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-gold/15 bg-obsidian/70 p-4 space-y-3">
+                  <div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-ink-secondary">เป้าเงินลงทุนเพิ่มปีนี้</span>
+                      <span className="font-semibold text-gold-soft tabular-nums">
+                        {hasInvGoal ? `${invGoalPct.toFixed(1)}%` : "ยังไม่กำหนด"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-ink-primary tabular-nums">
+                      {formatCurrency(ytdNetInvested, displayCurrency)}
+                      {hasInvGoal ? (
+                        <span className="ml-1 text-xs font-normal text-ink-muted">
+                          / {formatCurrency(annualInvestmentGoal, displayCurrency)}
+                        </span>
+                      ) : null}
+                    </p>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-elevated">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-gold to-gold-soft"
+                        style={{ width: `${invGoalPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-ink-secondary">เป้ามูลค่าสินทรัพย์รวม</span>
+                      <span className="font-semibold text-emerald-profit tabular-nums">
+                        {hasWealthGoal ? `${wealthGoalPct.toFixed(1)}%` : "ยังไม่กำหนด"}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-elevated">
+                      <div
+                        className="h-full rounded-full bg-emerald-profit"
+                        style={{ width: `${wealthGoalPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {!hasInvGoal && !hasWealthGoal ? (
+                    <Link
+                      href="/settings"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-gold-soft hover:underline"
+                    >
+                      ไปตั้งเป้าหมายรายปีในหน้าตั้งค่า →
+                    </Link>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col justify-between rounded-xl border border-gold/15 bg-obsidian/70 p-4">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-ink-secondary">
+                      <Coins className="h-4 w-4 text-gold" />
+                      <span>ปันผลรับจริงสุทธิปี {new Date().getFullYear()} (YTD Actual)</span>
+                    </div>
+                    <p className="mt-2 text-2xl font-bold text-emerald-profit tabular-nums">
+                      +▲ {formatCurrency(ytdNetDividendsBase, displayCurrency)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      ยอดรับจริงหลังหักภาษี ณ ที่จ่าย (แยกจากประมาณการ)
+                    </p>
+                  </div>
+                  <Link
+                    href="/dividends"
+                    className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-gold-soft hover:underline"
+                  >
+                    ดูปฏิทินและประวัติปันผลทั้งหมด
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Bottom Indicator Dots */}
+        <div className="flex items-center justify-center gap-2 pt-1">
+          {SLIDE_META.map((slide, idx) => {
+            const active = idx === activeIndex;
+            return (
+              <button
+                key={`dot-${slide.id}`}
+                type="button"
+                aria-label={`ไปยังสไลด์ ${idx + 1}: ${slide.shortLabel}`}
+                onClick={() => setActiveIndex(idx)}
+                className={`h-2 rounded-full transition-all ${
+                  active ? "w-6 bg-gold" : "w-2 bg-gold/25 hover:bg-gold/50"
+                }`}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}

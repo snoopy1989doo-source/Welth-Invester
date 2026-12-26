@@ -45,6 +45,7 @@ import { MonthlyBarChart, type MonthlyMetricPoint } from "@/components/charts/Mo
 import { AllocationDonut, type AllocationSlice } from "@/components/charts/AllocationDonut";
 import { GoalProgressCard } from "@/components/dashboard/GoalProgressCard";
 import { ForecastPanel } from "@/components/dashboard/ForecastPanel";
+import { DashboardCarousel } from "@/components/dashboard/DashboardCarousel";
 import type { CurrencyCode } from "@/types/database";
 
 export interface DashboardInitialData {
@@ -512,10 +513,11 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       }));
   }, [activeTransactions, profile.base_currency, displayCurrency, usdToThb, wealth.unrealizedPlBase, wealth.realizedPlBase, wealth.totalProfitBase]);
 
-  // YTD Net Invested for GoalProgressCard
-  const ytdNetInvested = useMemo(() => {
+  // YTD Net Invested & YTD Actual Net Dividends for Carousel & GoalProgressCard
+  const { ytdNetInvested, ytdNetDividendsBase } = useMemo(() => {
     const yearPrefix = `${new Date().getFullYear()}-`;
-    let sum = 0;
+    let invested = 0;
+    let divs = 0;
     for (const tx of activeTransactions) {
       if (!tx.trade_date.startsWith(yearPrefix)) continue;
       const amt = convertCurrency(
@@ -524,11 +526,23 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         displayCurrency,
         usdToThb
       );
-      if (tx.tx_type === "deposit") sum += amt;
-      if (tx.tx_type === "withdrawal") sum -= amt;
+      if (tx.tx_type === "deposit") invested += amt;
+      if (tx.tx_type === "withdrawal") invested -= amt;
+      if (tx.tx_type === "dividend") divs += amt;
     }
-    return Math.max(0, sum);
+    return {
+      ytdNetInvested: Math.max(0, invested),
+      ytdNetDividendsBase: Math.max(0, divs),
+    };
   }, [activeTransactions, displayCurrency, usdToThb]);
+
+  const portfolioIcons = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    for (const p of portfolios) {
+      map[p.id] = p.icon ?? null;
+    }
+    return map;
+  }, [portfolios]);
 
   // Allocation Donut slices by Asset Class + Cash
   const allocationSlices = useMemo<AllocationSlice[]>(() => {
@@ -554,7 +568,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
     if (wealth.cashValueBase > 0) {
       slices.push({
         id: "cash",
-        label: "เงินสดและเงินไว้ช้อน",
+        label: "เงินสดคงเหลือ",
         sublabel: `THB + USD`,
         value: wealth.cashValueBase,
         color: "#64748B",
@@ -655,9 +669,6 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
     );
   }
 
-  const totalPlSign = getSignIndicator(wealth.totalProfitBase);
-  const todayPlSign = getSignIndicator(wealth.todayPlBase);
-
   return (
     <div className="space-y-6">
       {/* Top Status & Controls Bar */}
@@ -755,75 +766,29 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         </div>
       </div>
 
-      {/* Primary KPI Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Total Assets Value */}
-        <div className="surface-card relative overflow-hidden rounded-2xl p-5">
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-prussian/35 via-transparent to-gold/10" />
-          <div className="relative">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-gold-soft">มูลค่าสินทรัพย์รวม (Total Assets)</p>
-              <span className="rounded-md border border-gold/25 bg-obsidian/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold-soft">
-                {displayCurrency}
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-3xl">
-              {formatCurrency(wealth.totalAssetsValue, displayCurrency)}
-            </p>
-            <p className="mt-2 text-xs text-ink-secondary tabular-nums">
-              ลงทุน {formatCurrency(wealth.holdingsValueBase + wealth.manualValuationBase, displayCurrency)} • เงินสด{" "}
-              {formatCurrency(wealth.cashValueBase, displayCurrency)}
-            </p>
-          </div>
-        </div>
-
-        {/* Net Invested Capital */}
-        <div className="surface-card rounded-2xl p-5">
-          <p className="text-xs font-medium text-ink-secondary">เงินลงทุนสุทธิ (Net Invested)</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-ink-primary tabular-nums">
-            {formatCurrency(wealth.netInvestedCapital, displayCurrency)}
-          </p>
-          <p className="mt-2 text-xs text-ink-muted tabular-nums">
-            ฝากรวม {formatCurrency(wealth.totalDepositsBase, displayCurrency)} • ถอน{" "}
-            {formatCurrency(wealth.totalWithdrawalsBase, displayCurrency)}
-          </p>
-        </div>
-
-        {/* Total Return & Simple Return % */}
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-ink-secondary">ผลตอบแทนรวม (Simple Return)</p>
-            <span className={`text-xs font-semibold tabular-nums ${totalPlSign.textClass}`}>
-              {totalPlSign.symbol}{" "}
-              {wealth.simpleReturnPercent !== null
-                ? formatPercent(Math.abs(wealth.simpleReturnPercent))
-                : "N/A"}
-            </span>
-          </div>
-          <p className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${totalPlSign.textClass}`}>
-            {totalPlSign.symbol}{" "}
-            {formatCurrency(Math.abs(wealth.totalProfitBase), displayCurrency)}
-          </p>
-          <p className="mt-2 text-xs text-ink-muted">
-            ไม่นับเงินฝาก/ถอน และไม่นับปันผลซ้ำ
-          </p>
-        </div>
-
-        {/* Today P/L & Cash Summary */}
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-ink-secondary">กำไร/ขาดทุนวันนี้ (Today P/L)</p>
-            <Wallet className="h-4 w-4 text-gold" />
-          </div>
-          <p className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${todayPlSign.textClass}`}>
-            {todayPlSign.symbol}{" "}
-            {formatCurrency(Math.abs(wealth.todayPlBase), displayCurrency)}
-          </p>
-          <p className="mt-2 text-xs text-ink-secondary tabular-nums">
-            เงินไว้ช้อน: {formatCurrency(wealth.cash.dipReserveBase, displayCurrency)}
-          </p>
-        </div>
-      </div>
+      {/* Hero 5-Slide Overview Carousel */}
+      <DashboardCarousel
+        displayCurrency={displayCurrency}
+        usdToThb={usdToThb}
+        lastPriceFetchAt={lastPriceFetchAt}
+        totalAssetsValue={wealth.totalAssetsValue}
+        holdingsAndManualValue={wealth.holdingsValueBase + wealth.manualValuationBase}
+        cashValueBase={wealth.cashValueBase}
+        netInvestedCapital={wealth.netInvestedCapital}
+        totalProfitBase={wealth.totalProfitBase}
+        simpleReturnPercent={wealth.simpleReturnPercent}
+        todayPlBase={wealth.todayPlBase}
+        portfolios={wealth.portfolios}
+        portfolioIcons={portfolioIcons}
+        bestPerformers={bestPerformers}
+        worstPerformers={worstPerformers}
+        cashThb={wealth.cash.totalThb}
+        cashUsd={wealth.cash.totalUsd}
+        ytdNetInvested={ytdNetInvested}
+        annualInvestmentGoal={displayAnnualInvestmentGoal}
+        annualWealthGoal={displayAnnualWealthGoal}
+        ytdNetDividendsBase={ytdNetDividendsBase}
+      />
 
       {/* Explicit P/L Attribution Strip (Realized / Unrealized / Net Dividends / FX P/L) */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -858,8 +823,8 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
             <h3 className="text-sm font-semibold text-ink-primary">สรุปเงินสดคงเหลือทุกบัญชี</h3>
             <p className="text-xs text-ink-secondary tabular-nums">
               THB: {formatCurrency(wealth.cash.totalThb, "THB")} • USD:{" "}
-              {formatCurrency(wealth.cash.totalUsd, "USD")} • เงินไว้ช้อน:{" "}
-              {formatCurrency(wealth.cash.dipReserveBase, displayCurrency)}
+              {formatCurrency(wealth.cash.totalUsd, "USD")} • รวม ({displayCurrency}):{" "}
+              {formatCurrency(wealth.cashValueBase, displayCurrency)}
             </p>
           </div>
         </div>
