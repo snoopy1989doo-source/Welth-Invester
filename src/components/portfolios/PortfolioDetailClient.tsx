@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   CalendarPlus,
   Plus,
+  RefreshCw,
   Wallet,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/finance";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import {
   addHoldingToPortfolioAction,
   recordManualValuationAction,
@@ -105,11 +107,22 @@ export function PortfolioDetailClient({
   const [holdingTotalCost, setHoldingTotalCost] = useState("");
   const [totalCostManual, setTotalCostManual] = useState(false);
   const [holdingMakingCharge, setHoldingMakingCharge] = useState("0");
-  const [holdingFxRate, setHoldingFxRate] = useState(usdToThb.toFixed(4));
+  const [holdingFxRate, setHoldingFxRate] = useState("");
+  const [fxManualOverride, setFxManualOverride] = useState(false);
   const [holdingDate, setHoldingDate] = useState(() => getTodayIsoInTimezone(timezone));
   const [isOpeningBalance, setIsOpeningBalance] = useState(true);
   const [holdingWalletId, setHoldingWalletId] = useState("");
   const [holdingNotes, setHoldingNotes] = useState("");
+
+  const liveFx = useLiveFxRate({
+    enabled: addModalOpen && holdingCurrency !== baseCurrency,
+  });
+
+  useEffect(() => {
+    if (liveFx.rate && !fxManualOverride) {
+      setHoldingFxRate(liveFx.rate.toFixed(4));
+    }
+  }, [liveFx.rate, fxManualOverride]);
 
   const sign = getSignIndicator(summary.totalProfitBase);
   const showManualValuationPanel =
@@ -144,7 +157,8 @@ export function PortfolioDetailClient({
     setHoldingTotalCost("");
     setTotalCostManual(false);
     setHoldingMakingCharge("0");
-    setHoldingFxRate(usdToThb.toFixed(4));
+    setFxManualOverride(false);
+    setHoldingFxRate(liveFx.rate ? liveFx.rate.toFixed(4) : "");
     setHoldingDate(getTodayIsoInTimezone(timezone));
     setIsOpeningBalance(true);
     const defaultWallet = wallets.find((w) => !w.is_archived && w.currency === defaultCurr);
@@ -213,7 +227,9 @@ export function PortfolioDetailClient({
         total_cost: total,
         currency: holdingCurrency,
         fx_rate_to_base:
-          holdingCurrency === baseCurrency ? 1 : toNum(holdingFxRate, usdToThb),
+          holdingCurrency === baseCurrency
+            ? 1
+            : toNum(holdingFxRate, liveFx.rate ?? usdToThb),
         trade_date: holdingDate,
         making_charge: isPreciousHolding ? toNum(holdingMakingCharge, 0) : 0,
         mode: isOpeningBalance ? "opening_balance" : "buy_from_cash",
@@ -905,17 +921,49 @@ export function PortfolioDetailClient({
                 />
                 {holdingCurrency !== baseCurrency ? (
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-ink-primary">
-                      อัตราแลกเปลี่ยน (THB / 1 USD)
-                    </label>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="block text-sm font-medium text-ink-primary">
+                        อัตราแลกเปลี่ยน (THB / 1 USD)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={liveFx.isLoading}
+                        onClick={async () => {
+                          setFxManualOverride(false);
+                          const fresh = await liveFx.refresh(true);
+                          if (fresh) setHoldingFxRate(fresh.toFixed(4));
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-gold-soft hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${liveFx.isLoading ? "animate-spin" : ""}`}
+                        />
+                        {fxManualOverride ? "ใช้เรต API" : "รีเฟรช"}
+                      </button>
+                    </div>
                     <input
                       type="number"
                       step="any"
                       min="0"
                       value={holdingFxRate}
-                      onChange={(e) => setHoldingFxRate(e.target.value)}
-                      className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary tabular-nums focus:border-gold/60 focus:outline-none"
+                      placeholder={
+                        liveFx.isLoading ? "กำลังดึงเรตล่าสุด..." : usdToThb.toFixed(4)
+                      }
+                      onChange={(e) => {
+                        setHoldingFxRate(e.target.value);
+                        setFxManualOverride(e.target.value.trim().length > 0);
+                      }}
+                      className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-gold/60 focus:outline-none"
                     />
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      {liveFx.isLoading
+                        ? "กำลังดึงเรตล่าสุดจาก API..."
+                        : fxManualOverride
+                          ? `กำหนดเอง (Manual)${liveFx.rate ? ` · เรต API ${liveFx.rate.toFixed(4)}` : ""}`
+                          : liveFx.rate
+                            ? `อัตโนมัติจาก API (${liveFx.source ?? "Yahoo"})`
+                            : "กรอกเรตเองได้ หรือกดรีเฟรชเพื่อดึงจาก API"}
+                    </p>
                   </div>
                 ) : (
                   <div>

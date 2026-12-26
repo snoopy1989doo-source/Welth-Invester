@@ -118,6 +118,45 @@ async function fetchYahooChartJson(
   return null;
 }
 
+async function fetchFallbackUsdThbQuote(): Promise<YahooQuote | null> {
+  try {
+    const response = await fetch("https://open.er-api.com/v6/latest/USD", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      rates?: { THB?: number };
+      time_last_update_unix?: number;
+    };
+    const rate = data.rates?.THB;
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+      return null;
+    }
+    const asOf =
+      typeof data.time_last_update_unix === "number" && data.time_last_update_unix > 0
+        ? new Date(data.time_last_update_unix * 1000).toISOString()
+        : new Date().toISOString();
+
+    return {
+      symbol: "USDTHB=X",
+      price: rate,
+      previousClose: null,
+      change: null,
+      changePercent: null,
+      currency: "THB",
+      asOf,
+      isDelayed: true,
+      provider: "yahoo",
+      shortName: "USD/THB",
+      exchange: "FX",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchYahooQuote(symbol: string): Promise<YahooQuote | null> {
   const normalized = symbol.trim().toUpperCase();
   if (!normalized) return null;
@@ -125,7 +164,12 @@ export async function fetchYahooQuote(symbol: string): Promise<YahooQuote | null
   const payload = await fetchYahooChartJson(normalized, "5d", "1d");
   const result = payload?.chart?.result?.[0];
   const meta = result?.meta;
-  if (!meta) return null;
+  if (!meta) {
+    if (normalized === "USDTHB=X") {
+      return fetchFallbackUsdThbQuote();
+    }
+    return null;
+  }
 
   let price =
     typeof meta.regularMarketPrice === "number" && Number.isFinite(meta.regularMarketPrice)

@@ -84,16 +84,20 @@ type MarketPriceRow = Database["public"]["Tables"]["market_prices"]["Row"];
 
 export function createSupabaseAdminClient(): SupabaseClient<Database> | null {
   if (!isSupabaseConfigured()) return null;
-  const { SUPABASE_SERVICE_ROLE_KEY } = getServerEnv();
-  if (!SUPABASE_SERVICE_ROLE_KEY) return null;
-  const { NEXT_PUBLIC_SUPABASE_URL } = getPublicEnv();
+  try {
+    const { SUPABASE_SERVICE_ROLE_KEY } = getServerEnv();
+    if (!SUPABASE_SERVICE_ROLE_KEY) return null;
+    const { NEXT_PUBLIC_SUPABASE_URL } = getPublicEnv();
 
-  return createClient<Database>(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
+    return createClient<Database>(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+  } catch {
+    return null;
+  }
 }
 
 function rowToQuoteDTO(row: MarketPriceRow): MarketQuoteDTO {
@@ -180,20 +184,24 @@ async function upsertMarketPrice(
   quote: MarketQuoteDTO
 ): Promise<void> {
   if (!admin) return;
-  await admin.from("market_prices").upsert(
-    {
-      symbol: quote.symbol,
-      provider: quote.provider,
-      price: quote.price.toFixed(8),
-      previous_close: quote.previousClose !== null ? quote.previousClose.toFixed(8) : null,
-      currency: quote.currency,
-      as_of: quote.asOf,
-      is_delayed: quote.isDelayed,
-      status: quote.status,
-      error_message: quote.errorMessage,
-    },
-    { onConflict: "symbol,provider" }
-  );
+  try {
+    await admin.from("market_prices").upsert(
+      {
+        symbol: quote.symbol,
+        provider: quote.provider,
+        price: quote.price.toFixed(8),
+        previous_close: quote.previousClose !== null ? quote.previousClose.toFixed(8) : null,
+        currency: quote.currency,
+        as_of: quote.asOf,
+        is_delayed: quote.isDelayed,
+        status: quote.status,
+        error_message: quote.errorMessage,
+      },
+      { onConflict: "symbol,provider" }
+    );
+  } catch {
+    // Gracefully skip DB cache write if service-role write fails; live quote is still returned in JSON
+  }
 }
 
 async function markCachedRowStale(

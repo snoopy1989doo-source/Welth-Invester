@@ -48,13 +48,22 @@ const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
 const REQUEST_TIMEOUT_MS = 8000;
 
 export function isFinnhubConfigured(): boolean {
-  const { FINNHUB_API_KEY } = getServerEnv();
-  return Boolean(FINNHUB_API_KEY && FINNHUB_API_KEY.trim().length > 0);
+  try {
+    const { FINNHUB_API_KEY } = getServerEnv();
+    return Boolean(FINNHUB_API_KEY && FINNHUB_API_KEY.trim().length > 0);
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchFinnhubQuote(symbol: string): Promise<FinnhubQuoteResult> {
-  const { FINNHUB_API_KEY } = getServerEnv();
-  if (!FINNHUB_API_KEY) {
+  let apiKey: string | undefined;
+  try {
+    apiKey = getServerEnv().FINNHUB_API_KEY;
+  } catch {
+    apiKey = undefined;
+  }
+  if (!apiKey) {
     return {
       quote: null,
       configured: false,
@@ -69,7 +78,7 @@ export async function fetchFinnhubQuote(symbol: string): Promise<FinnhubQuoteRes
   }
 
   try {
-    const url = `${FINNHUB_BASE_URL}/quote?symbol=${encodeURIComponent(normalized)}&token=${encodeURIComponent(FINNHUB_API_KEY)}`;
+    const url = `${FINNHUB_BASE_URL}/quote?symbol=${encodeURIComponent(normalized)}&token=${encodeURIComponent(apiKey)}`;
     const response = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

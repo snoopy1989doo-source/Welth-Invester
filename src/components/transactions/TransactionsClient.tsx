@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,6 +8,7 @@ import {
   History,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -28,6 +29,7 @@ import {
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
 import { EmptyState } from "@/components/ui/StateViews";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import type { InsufficientCashInfo } from "@/app/(app)/cash/actions";
 import {
   createTransactionAction,
@@ -118,9 +120,20 @@ export function TransactionsClient({
   const [withholdingTax, setWithholdingTax] = useState("0");
   const [makingCharge, setMakingCharge] = useState("0");
   const [currency, setCurrency] = useState<CurrencyCode>("USD");
-  const [fxRateToBase, setFxRateToBase] = useState(usdToThb.toFixed(4));
+  const [fxRateToBase, setFxRateToBase] = useState("");
+  const [fxManualOverride, setFxManualOverride] = useState(false);
   const [splitRatio, setSplitRatio] = useState("");
   const [notes, setNotes] = useState("");
+
+  const liveFx = useLiveFxRate({
+    enabled: formOpen && currency !== baseCurrency && !editingTx,
+  });
+
+  useEffect(() => {
+    if (liveFx.rate && !fxManualOverride && !editingTx) {
+      setFxRateToBase(liveFx.rate.toFixed(4));
+    }
+  }, [liveFx.rate, fxManualOverride, editingTx]);
 
   // Audit Log Drawer State
   const [auditTx, setAuditTx] = useState<TransactionRow | null>(null);
@@ -207,7 +220,8 @@ export function TransactionsClient({
     setOtherFees("0");
     setWithholdingTax("0");
     setMakingCharge("0");
-    setFxRateToBase(usdToThb.toFixed(4));
+    setFxManualOverride(false);
+    setFxRateToBase(liveFx.rate ? liveFx.rate.toFixed(4) : "");
     setSplitRatio("");
     setNotes("");
     setShowFeeBreakdown(false);
@@ -231,7 +245,8 @@ export function TransactionsClient({
     setOtherFees(tx.other_fees);
     setWithholdingTax(tx.withholding_tax);
     setMakingCharge(tx.making_charge);
-    setFxRateToBase(tx.fx_rate_to_base ?? usdToThb.toFixed(4));
+    setFxManualOverride(Boolean(tx.fx_rate_to_base));
+    setFxRateToBase(tx.fx_rate_to_base ?? (liveFx.rate ? liveFx.rate.toFixed(4) : ""));
     setSplitRatio(tx.split_ratio ?? "");
     setNotes(tx.notes ?? "");
     setShowFeeBreakdown(
@@ -271,7 +286,9 @@ export function TransactionsClient({
           withholding_tax: toNum(withholdingTax, 0),
           making_charge: toNum(makingCharge, 0),
           fx_rate_to_base:
-            currency === baseCurrency ? 1 : toNum(fxRateToBase, usdToThb),
+            currency === baseCurrency
+              ? 1
+              : toNum(fxRateToBase, liveFx.rate ?? usdToThb),
           split_ratio: splitRatio !== "" ? Number(splitRatio) : null,
           notes: notes || null,
           version: editingTx.version,
@@ -302,7 +319,9 @@ export function TransactionsClient({
           making_charge: toNum(makingCharge, 0),
           currency,
           fx_rate_to_base:
-            currency === baseCurrency ? 1 : toNum(fxRateToBase, usdToThb),
+            currency === baseCurrency
+              ? 1
+              : toNum(fxRateToBase, liveFx.rate ?? usdToThb),
           split_ratio: splitRatio !== "" ? Number(splitRatio) : null,
           notes: notes || null,
         });
@@ -956,17 +975,49 @@ export function TransactionsClient({
 
               {currency !== baseCurrency ? (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-primary">
-                    อัตราแลกเปลี่ยน ณ วันทำรายการ (THB / 1 USD)
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-ink-primary">
+                      อัตราแลกเปลี่ยน ณ วันทำรายการ (THB / 1 USD)
+                    </label>
+                    <button
+                      type="button"
+                      disabled={liveFx.isLoading}
+                      onClick={async () => {
+                        setFxManualOverride(false);
+                        const fresh = await liveFx.refresh(true);
+                        if (fresh) setFxRateToBase(fresh.toFixed(4));
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-gold-soft hover:underline disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${liveFx.isLoading ? "animate-spin" : ""}`}
+                      />
+                      {fxManualOverride ? "ใช้เรต API" : "รีเฟรช"}
+                    </button>
+                  </div>
                   <input
                     type="number"
                     step="any"
                     min="0"
                     value={fxRateToBase}
-                    onChange={(e) => setFxRateToBase(e.target.value)}
-                    className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2 text-sm text-ink-primary tabular-nums"
+                    placeholder={
+                      liveFx.isLoading ? "กำลังดึงเรตล่าสุด..." : usdToThb.toFixed(4)
+                    }
+                    onChange={(e) => {
+                      setFxRateToBase(e.target.value);
+                      setFxManualOverride(e.target.value.trim().length > 0);
+                    }}
+                    className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-gold/60 focus:outline-none"
                   />
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    {liveFx.isLoading
+                      ? "กำลังดึงเรตล่าสุดจาก API..."
+                      : fxManualOverride
+                        ? `กำหนดเอง (Manual)${liveFx.rate ? ` · เรต API ${liveFx.rate.toFixed(4)}` : ""}`
+                        : liveFx.rate
+                          ? `อัตโนมัติจาก API (${liveFx.source ?? "Yahoo"})`
+                          : "กรอกเรตเองได้ หรือกดรีเฟรชเพื่อดึงจาก API"}
+                  </p>
                 </div>
               ) : null}
 

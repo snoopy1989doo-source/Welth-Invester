@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,6 +26,7 @@ import {
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
 import { EmptyState } from "@/components/ui/StateViews";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import {
   createCashAccountAction,
   recordCashDepositAction,
@@ -87,9 +88,20 @@ export function CashClient({
   const [destWalletId, setDestWalletId] = useState(wallets[1]?.id ?? "");
   const [amount, setAmount] = useState("");
   const [fee, setFee] = useState("0");
-  const [fxRate, setFxRate] = useState(usdToThb.toFixed(4));
+  const [fxRate, setFxRate] = useState("");
+  const [fxManualOverride, setFxManualOverride] = useState(false);
   const [notes, setNotes] = useState("");
   const [insufficientInfo, setInsufficientInfo] = useState<InsufficientCashInfo | null>(null);
+
+  const liveFx = useLiveFxRate({
+    enabled: mode === "fx_exchange" || isConfigured,
+  });
+
+  useEffect(() => {
+    if (liveFx.rate && !fxManualOverride) {
+      setFxRate(liveFx.rate.toFixed(4));
+    }
+  }, [liveFx.rate, fxManualOverride]);
 
   const portfolioMap = useMemo(
     () => new Map(portfolios.map((p) => [p.id, p])),
@@ -136,7 +148,7 @@ export function CashClient({
 
   const computedFxDestAmount = useMemo(() => {
     const srcAmt = toNum(amount, 0);
-    const rate = toNum(fxRate, usdToThb);
+    const rate = toNum(fxRate, liveFx.rate ?? usdToThb);
     if (srcAmt <= 0 || rate <= 0 || !sourceWallet || !destWallet) return 0;
     if (sourceWallet.currency === "THB" && destWallet.currency === "USD") {
       return roundTo(srcAmt / rate, 8);
@@ -145,7 +157,7 @@ export function CashClient({
       return roundTo(srcAmt * rate, 8);
     }
     return 0;
-  }, [amount, fxRate, usdToThb, sourceWallet, destWallet]);
+  }, [amount, fxRate, liveFx.rate, usdToThb, sourceWallet, destWallet]);
 
   function handleCreateWallet(e: React.FormEvent) {
     e.preventDefault();
@@ -173,7 +185,7 @@ export function CashClient({
 
     const numAmount = toNum(amount, 0);
     const numFee = toNum(fee, 0);
-    const numFx = toNum(fxRate, usdToThb);
+    const numFx = toNum(fxRate, liveFx.rate ?? usdToThb);
 
     startTransition(async () => {
       let res;
@@ -656,18 +668,50 @@ export function CashClient({
                   {mode === "fx_exchange" ? (
                     <div className="space-y-2 rounded-xl border border-gold/20 bg-obsidian/60 p-3">
                       <div>
-                        <label className="mb-1 block text-xs font-medium text-ink-primary">
-                          อัตราแลกเปลี่ยน (THB ต่อ 1 USD)
-                        </label>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-ink-primary">
+                            อัตราแลกเปลี่ยน (THB ต่อ 1 USD)
+                          </label>
+                          <button
+                            type="button"
+                            disabled={liveFx.isLoading}
+                            onClick={async () => {
+                              setFxManualOverride(false);
+                              const fresh = await liveFx.refresh(true);
+                              if (fresh) setFxRate(fresh.toFixed(4));
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-gold-soft hover:underline disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${liveFx.isLoading ? "animate-spin" : ""}`}
+                            />
+                            {fxManualOverride ? "ใช้เรต API" : "รีเฟรช"}
+                          </button>
+                        </div>
                         <input
                           type="number"
                           step="any"
                           min="0"
                           required
                           value={fxRate}
-                          onChange={(e) => setFxRate(e.target.value)}
-                          className="w-full rounded-lg border border-gold/20 bg-obsidian px-3 py-2 text-sm text-ink-primary tabular-nums focus:border-gold/60 focus:outline-none"
+                          placeholder={
+                            liveFx.isLoading ? "กำลังดึงเรตล่าสุด..." : usdToThb.toFixed(4)
+                          }
+                          onChange={(e) => {
+                            setFxRate(e.target.value);
+                            setFxManualOverride(e.target.value.trim().length > 0);
+                          }}
+                          className="w-full rounded-lg border border-gold/20 bg-obsidian px-3 py-2 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-gold/60 focus:outline-none"
                         />
+                        <p className="mt-1 text-[11px] text-ink-muted">
+                          {liveFx.isLoading
+                            ? "กำลังดึงเรตล่าสุดจาก API..."
+                            : fxManualOverride
+                              ? `กำหนดเอง (Manual)${liveFx.rate ? ` · เรต API ${liveFx.rate.toFixed(4)}` : ""}`
+                              : liveFx.rate
+                                ? `อัตโนมัติจาก API (${liveFx.source ?? "Yahoo"})`
+                                : "กรอกเรตเองได้ หรือกดรีเฟรชเพื่อดึงจาก API"}
+                        </p>
                       </div>
                       <div className="flex items-center justify-between text-xs text-ink-secondary tabular-nums">
                         <span>ยอดที่จะได้รับเข้ากระเป๋าปลายทาง:</span>
