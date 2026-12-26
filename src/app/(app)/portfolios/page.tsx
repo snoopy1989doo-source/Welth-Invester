@@ -1,11 +1,95 @@
-import { EmptyState } from "@/components/ui/StateViews";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  buildMarketPriceMap,
+  computePortfolioSummary,
+  toNum,
+  type PortfolioSummary,
+} from "@/lib/finance";
+import { PortfoliosClient } from "@/components/portfolios/PortfoliosClient";
 
-export default function PortfoliosPage() {
+export default async function PortfoliosPage() {
+  if (!isSupabaseConfigured()) {
+    return (
+      <PortfoliosClient
+        portfolios={[]}
+        summaries={{}}
+        baseCurrency="THB"
+        isConfigured={false}
+      />
+    );
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return (
+      <PortfoliosClient
+        portfolios={[]}
+        summaries={{}}
+        baseCurrency="THB"
+        isConfigured={true}
+      />
+    );
+  }
+
+  const [
+    { data: profile },
+    { data: portfolios },
+    { data: cashAccounts },
+    { data: assets },
+    { data: transactions },
+    { data: manualValuations },
+    { data: marketPrices },
+  ] = await Promise.all([
+    supabase.from("profiles").select("base_currency").eq("id", user.id).maybeSingle(),
+    supabase
+      .from("portfolios")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase.from("cash_accounts").select("*").eq("user_id", user.id),
+    supabase.from("assets").select("*").eq("user_id", user.id),
+    supabase
+      .from("transactions")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("is_deleted", false),
+    supabase.from("manual_valuations").select("*").eq("user_id", user.id),
+    supabase.from("market_prices").select("*"),
+  ]);
+
+  const baseCurrency = profile?.base_currency ?? "THB";
+  const priceMap = buildMarketPriceMap(marketPrices ?? []);
+  const usdToThb =
+    priceMap["USDTHB=X"]?.price ??
+    priceMap["USD/THB"]?.price ??
+    toNum(priceMap["THB=X"]?.price, 35);
+
+  const summaries: Record<string, PortfolioSummary> = {};
+  for (const p of portfolios ?? []) {
+    summaries[p.id] = computePortfolioSummary(p, {
+      cashAccounts: cashAccounts ?? [],
+      assets: assets ?? [],
+      transactions: transactions ?? [],
+      manualValuations: manualValuations ?? [],
+      marketPrices: priceMap,
+      baseCurrency,
+      usdToThb: usdToThb > 0 ? usdToThb : 35,
+      includeArchived: true,
+    });
+  }
+
   return (
-    <EmptyState
-      badge="เตรียมพร้อมสำหรับ Session 3"
-      title="ยังไม่มีพอร์ตการลงทุน"
-      description="ใน Session 3 คุณจะสามารถสร้างหลายพอร์ต (เช่น Zero1, Zero2) แยกกระเป๋าเงินสด THB/USD และเงินสดไว้ช้อนได้จากหน้านี้"
+    <PortfoliosClient
+      portfolios={portfolios ?? []}
+      summaries={summaries}
+      baseCurrency={baseCurrency}
+      isConfigured={true}
     />
   );
 }

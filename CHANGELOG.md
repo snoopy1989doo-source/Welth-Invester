@@ -1,5 +1,30 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.0.0 (2026-12-26) — Sessions 3–9 (MVP Core + Phase 2 + QA)
+
+### Session 3 — พอร์ตการลงทุน บัญชีเงินสด และ Ledger พื้นฐาน
+- สร้างระบบจัดการหลายพอร์ต (`/portfolios`, `/portfolios/[id]`) รองรับพอร์ตลงทุนหลัก ทองคำ/โลหะมีค่า สินทรัพย์ออมประเมินเอง และพอร์ต Options แบบน้ำหนักเบา พร้อมตัวเลือก `include_in_dashboard` / `include_in_quarterly_snapshot` และการตรวจ `version` กันแก้ชนกัน
+- สร้างบัญชีเงินสดหลายกระเป๋าต่อพอร์ต (`/cash`) แยก THB/USD และบทบาท (`main`, `dip_reserve`, `dividend_pool`, `other`) รองรับฝาก ถอน โอนภายใน (ไม่นับเป็นเงินฝากใหม่หรือกำไร) และแลกเงิน 2 ขา (เก็บอัตราและค่าธรรมเนียม) พร้อมบังคับยอดเงินสดห้ามติดลบ
+
+### Session 4 — สินทรัพย์ ธุรกรรมลงทุน และ Audit Trail
+- สร้างเอนจินคำนวณการเงินความแม่นยำทศนิยม 8 ตำแหน่ง (`src/lib/finance/*`) คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Weighted Average Cost) รวมค่าธรรมเนียม คงต้นทุนเฉลี่ยเมื่อขายบางส่วน แยกกำไรราคา/ค่าเงิน (FX P/L) แยก `Simple Return %` กับ `Time-Weighted Return (TWR)` และแยกต้นทุนทองรูปพรรณรวมค่ากำเหน็จกับมูลค่ารับซื้อคืน
+- สร้างหน้าสินทรัพย์และรายละเอียดสินทรัพย์ (`/assets`, `/assets/[id]`) รองรับหุ้น/ETF สหรัฐฯ ทองคำแท่ง ทองรูปพรรณ เงิน และสินทรัพย์ประเมินเอง (Manual Valuations ย้อนหลัง ไม่คิดดอกเบี้ยอัตโนมัติ)
+- สร้างศูนย์ธุรกรรม (`/transactions`) รองรับซื้อ ขาย ปันผล (แยกก่อนภาษี/ภาษีหัก ณ ที่จ่าย/รับสุทธิ) ค่าธรรมเนียมแบบ Dime! แตกพาร์ โบนัสหุ้น โอนสินทรัพย์ Soft Delete พร้อมคืนยอดเงินสด ดูประวัติ Audit Log และย้อนกลับรายการได้
+
+### Session 5 — เอนจินราคาตลาด, FX, ทองสมาคมฯ และ Realtime Sync
+- สร้างระบบดึงราคาตลาดฝั่ง Server (`src/lib/market/*`, `/api/market/prices`, `/api/market/history`) ผสาน Finnhub Official API (พร้อม Company Logo) และ Yahoo Finance Proxy (หุ้น/ETF, ดัชนี `^GSPC`/`^IXIC`, ค่าเงิน `USDTHB=X`, Spot `GC=F`/`SI=F` และกราฟรายวัน `1W/1M/3M/6M/1Y/ALL`) รวมถึงราคาทองสมาคมฯ 96.5% (`GTA_BAR_BUY`, `GTA_ORNAMENT_BUY`) พร้อม Cache, Rate-limit TTL และสถานะ `stale` เมื่อปลายทางขัดข้อง
+- สร้าง Hook `useRealtimeSync` ซิงค์ข้อมูลข้ามอุปกรณ์ผ่าน Supabase Realtime (`portfolios`, `cash_accounts`, `transactions`, `manual_valuations`, `market_prices`) แบบ debounced
+
+### Sessions 6–8 — Dashboard, TradingView Charts, ปันผล, รายไตรมาส และ Export
+- สร้าง Dashboard เต็มรูปแบบ (`/`) แสดง KPI รวมความมั่งคั่ง เงินลงทุนสุทธิ ผลตอบแทนแยก Realized/Unrealized/Net Dividends/FX P/L (`+▲`/`-▼`), กราฟ TradingView `lightweight-charts` v5 เทียบ S&P 500 & Nasdaq, กราฟแท่ง Investment vs Profit & Monthly P/L, สัดส่วนสินทรัพย์ Donut Chart, Best/Worst Performers, การ์ดเป้าหมายรายปีแบบพับได้ และแผง Forecast (ระบุชัดว่าเป็นประมาณการแยกจากข้อมูลจริง)
+- สร้างศูนย์ปันผล (`/dividends`) ปฏิทิน 12 เดือน แยกยอดรับจริง (YTD/เฉลี่ยรายเดือน/รายปี) ออกจากปันผลประมาณการ
+- สร้างระบบภาพถ่ายยอดรายไตรมาส (`/quarterly`, `/api/cron/quarterly-snapshot`) รองรับทั้ง Vercel Cron (`CRON_SECRET`) และสร้าง/Catch-up ด้วยตนเองแบบ Idempotent (`ON CONFLICT user_id, period_key`) เปรียบเทียบ Q/Q & Y/Y และส่งออกรายงาน Obsidian **`QInvestment.md`** พร้อม YAML frontmatter
+- เพิ่มระบบสำรองข้อมูล `/api/export` ดาวน์โหลดได้ทั้ง JSON และ CSV (UTF-8 BOM) พร้อมแผงสถานะผู้ให้บริการราคาและ Audit Log ในหน้าตั้งค่า (`/settings`)
+
+### Session 9 — การทดสอบ QA และการแก้ไขก่อนปล่อยเวอร์ชัน
+- ตรวจผ่าน `tsc --noEmit`, `next build`, การทดสอบคณิตศาสตร์การเงิน (WAC, TWR, FX P/L, ทองรูปพรรณ, เงินสดห้ามติดลบ), ความปลอดภัย Secret Key/RLS และทดสอบหน้าเว็บจริงบน Desktop (1280×800) และ Mobile (390×844) โดยไม่พบ Console/Hydration Error หรือจอเกินขอบ
+- **แก้ไขจากการตรวจ QA:** เชื่อม `AssetPriceChart` (พร้อมหมุดซื้อ/ขาย/ปันผล เส้นต้นทุนเฉลี่ย และแท็บ TradingView) เข้ากับหน้า `/assets/[id]` และปรับ `src/middleware.ts` ให้ `/api/*` รีเฟรช session cookie แล้วส่งผ่านไปยัง API route แทนการ redirect `307 -> /login` เพื่อให้ Vercel Cron (`CRON_SECRET`) และ API `401 JSON` ทำงานได้ถูกต้อง
+
 ## v0.2.0 (2026-12-26) — Session 1 & Session 2
 
 ### Session 1 — สถาปัตยกรรมและโครงสร้างฐานข้อมูล

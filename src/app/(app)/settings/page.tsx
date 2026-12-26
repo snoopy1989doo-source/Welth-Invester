@@ -1,7 +1,10 @@
 import { SettingsForm } from "@/components/settings/SettingsForm";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { CurrencyCode } from "@/types/database";
+import type { CurrencyCode, Database } from "@/types/database";
+
+type AuditLogRow = Database["public"]["Tables"]["audit_logs"]["Row"];
+type MarketPriceRow = Database["public"]["Tables"]["market_prices"]["Row"];
 
 export default async function SettingsPage() {
   const configured = isSupabaseConfigured();
@@ -11,9 +14,13 @@ export default async function SettingsPage() {
     base_currency: "THB" as CurrencyCode,
     timezone: "Asia/Bangkok",
     price_refresh_minutes: 15 as 5 | 15 | 60,
+    annual_investment_goal: "",
+    annual_wealth_goal: "",
     show_goal_card: true,
     version: 1,
   };
+  let auditLogs: AuditLogRow[] = [];
+  let cachedPrices: MarketPriceRow[] = [];
 
   if (configured) {
     const supabase = await createSupabaseServerClient();
@@ -23,24 +30,43 @@ export default async function SettingsPage() {
 
     if (user) {
       userEmail = user.email ?? null;
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select(
-          "display_name, base_currency, timezone, price_refresh_minutes, show_goal_card, version"
-        )
-        .eq("id", user.id)
-        .maybeSingle();
+      const [profileRes, auditRes, pricesRes] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select(
+            "display_name, base_currency, timezone, price_refresh_minutes, annual_investment_goal, annual_wealth_goal, show_goal_card, version"
+          )
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("audit_logs")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("changed_at", { ascending: false })
+          .limit(30),
+        supabase
+          .from("market_prices")
+          .select("*")
+          .order("fetched_at", { ascending: false })
+          .limit(50),
+      ]);
 
-      if (profile) {
+      if (profileRes.data) {
+        const profile = profileRes.data;
         initialValues = {
           display_name: profile.display_name ?? user.email?.split("@")[0] ?? "เจ้าของพอร์ต",
           base_currency: profile.base_currency,
           timezone: profile.timezone,
           price_refresh_minutes: profile.price_refresh_minutes,
+          annual_investment_goal: profile.annual_investment_goal ?? "",
+          annual_wealth_goal: profile.annual_wealth_goal ?? "",
           show_goal_card: profile.show_goal_card,
           version: profile.version,
         };
       }
+
+      auditLogs = auditRes.data ?? [];
+      cachedPrices = pricesRes.data ?? [];
     }
   }
 
@@ -49,7 +75,7 @@ export default async function SettingsPage() {
       <div>
         <h2 className="text-xl font-semibold tracking-tight text-ink-primary">ตั้งค่าและข้อมูล</h2>
         <p className="mt-1 text-sm text-ink-secondary">
-          จัดการสกุลเงินฐาน เขตเวลา ความถี่การดึงราคาตลาด และความปลอดภัยของบัญชี
+          จัดการสกุลเงินฐาน เป้าหมายการลงทุนรายปี สถานะผู้ให้บริการราคาตลาด สำรองข้อมูล CSV/JSON และประวัติการแก้ไข (Audit Log)
         </p>
       </div>
 
@@ -57,6 +83,8 @@ export default async function SettingsPage() {
         initialValues={initialValues}
         userEmail={userEmail}
         supabaseConfigured={configured}
+        auditLogs={auditLogs}
+        cachedPrices={cachedPrices}
       />
     </div>
   );

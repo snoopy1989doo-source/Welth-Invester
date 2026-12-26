@@ -1,11 +1,85 @@
-import { EmptyState } from "@/components/ui/StateViews";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { buildMarketPriceMap, computeWealthSummary } from "@/lib/finance";
+import { DividendsClient } from "@/components/dividends/DividendsClient";
+import type { CurrencyCode } from "@/types/database";
 
-export default function DividendsPage() {
+export default async function DividendsPage() {
+  const configured = isSupabaseConfigured();
+  let baseCurrency: CurrencyCode = "THB";
+  let usdToThb = 34.5;
+  let dividends: Awaited<
+    ReturnType<
+      Awaited<ReturnType<typeof createSupabaseServerClient>>["from"]
+    >
+  > extends never
+    ? never
+    : Parameters<typeof DividendsClient>[0]["dividends"] = [];
+  let assets: Parameters<typeof DividendsClient>[0]["assets"] = [];
+  let portfolios: Parameters<typeof DividendsClient>[0]["portfolios"] = [];
+  let currentHoldingsValueBase = 0;
+
+  if (configured) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      const [profileRes, portfoliosRes, cashRes, assetsRes, txRes, valuationsRes, pricesRes] =
+        await Promise.all([
+          supabase.from("profiles").select("base_currency").eq("id", user.id).maybeSingle(),
+          supabase.from("portfolios").select("*").eq("user_id", user.id),
+          supabase.from("cash_accounts").select("*").eq("user_id", user.id),
+          supabase.from("assets").select("*").eq("user_id", user.id),
+          supabase
+            .from("transactions")
+            .select("*")
+            .eq("user_id", user.id)
+            .eq("is_deleted", false)
+            .order("trade_date", { ascending: false }),
+          supabase.from("manual_valuations").select("*").eq("user_id", user.id),
+          supabase.from("market_prices").select("*"),
+        ]);
+
+      if (profileRes.data) {
+        baseCurrency = profileRes.data.base_currency;
+      }
+
+      const priceMap = buildMarketPriceMap(pricesRes.data ?? []);
+      if (priceMap["USDTHB=X"]?.price) {
+        usdToThb = priceMap["USDTHB=X"].price;
+      }
+
+      portfolios = portfoliosRes.data ?? [];
+      assets = assetsRes.data ?? [];
+      const allTxs = txRes.data ?? [];
+      dividends = allTxs.filter((t) => t.tx_type === "dividend");
+
+      const wealth = computeWealthSummary({
+        portfolios,
+        cashAccounts: cashRes.data ?? [],
+        assets,
+        transactions: allTxs,
+        manualValuations: valuationsRes.data ?? [],
+        marketPrices: priceMap,
+        baseCurrency,
+        usdToThb,
+        respectDashboardToggle: true,
+      });
+
+      currentHoldingsValueBase = wealth.holdingsValueBase;
+    }
+  }
+
   return (
-    <EmptyState
-      badge="เตรียมพร้อมสำหรับ Session 7"
-      title="ยังไม่มีรายการปันผล"
-      description="ปฏิทินปันผล ยอดรับจริงก่อน/หลังภาษีหัก ณ ที่จ่าย และประมาณการปันผลจะเปิดใช้งานใน Session 4 และ 7"
+    <DividendsClient
+      baseCurrency={baseCurrency}
+      usdToThb={usdToThb}
+      dividends={dividends}
+      assets={assets}
+      portfolios={portfolios}
+      currentHoldingsValueBase={currentHoldingsValueBase}
     />
   );
 }

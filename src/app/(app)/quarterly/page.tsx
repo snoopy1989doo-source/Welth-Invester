@@ -1,11 +1,52 @@
-import { EmptyState } from "@/components/ui/StateViews";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { QuarterlyClient } from "@/components/quarterly/QuarterlyClient";
+import type { CurrencyCode, Database } from "@/types/database";
 
-export default function QuarterlyPage() {
+type SnapshotRow = Database["public"]["Tables"]["quarterly_snapshots"]["Row"];
+
+export default async function QuarterlyPage() {
+  const configured = isSupabaseConfigured();
+  let baseCurrency: CurrencyCode = "THB";
+  let snapshots: SnapshotRow[] = [];
+  let excludedOptionsCount = 0;
+
+  if (configured) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      const [profileRes, snapshotsRes, portfoliosRes] = await Promise.all([
+        supabase.from("profiles").select("base_currency").eq("id", user.id).maybeSingle(),
+        supabase
+          .from("quarterly_snapshots")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("period_key", { ascending: false }),
+        supabase
+          .from("portfolios")
+          .select("id, include_in_quarterly_snapshot, is_archived")
+          .eq("user_id", user.id),
+      ]);
+
+      if (profileRes.data) {
+        baseCurrency = profileRes.data.base_currency;
+      }
+      snapshots = snapshotsRes.data ?? [];
+      excludedOptionsCount = (portfoliosRes.data ?? []).filter(
+        (p) => !p.is_archived && !p.include_in_quarterly_snapshot
+      ).length;
+    }
+  }
+
   return (
-    <EmptyState
-      badge="เตรียมพร้อมสำหรับ Session 7"
-      title="ยังไม่มีภาพถ่ายยอดรายไตรมาส"
-      description="ระบบบันทึก Quarterly Snapshot อัตโนมัติ เปรียบเทียบ Q/Q, Y/Y เทียบ S&P 500/Nasdaq และส่งออกไฟล์ QInvestment.md จะเปิดใช้งานใน Session 7"
+    <QuarterlyClient
+      snapshots={snapshots}
+      baseCurrency={baseCurrency}
+      supabaseConfigured={configured}
+      excludedOptionsCount={excludedOptionsCount}
     />
   );
 }

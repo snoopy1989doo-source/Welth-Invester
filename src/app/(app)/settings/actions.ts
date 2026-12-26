@@ -5,6 +5,17 @@ import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+const optionalPositiveNumericString = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((val) => {
+    if (!val || val === "") return null;
+    const num = Number(val);
+    return Number.isFinite(num) && num >= 0 ? num.toFixed(2) : null;
+  });
+
 const updateProfileSchema = z.object({
   display_name: z.string().trim().min(1, "กรุณาระบุชื่อแสดงผล").max(80, "ชื่อแสดงผลยาวเกินไป"),
   base_currency: z.enum(["THB", "USD"]),
@@ -14,6 +25,8 @@ const updateProfileSchema = z.object({
     .refine((v): v is 5 | 15 | 60 => v === 5 || v === 15 || v === 60, {
       message: "รอบอัปเดตราคาต้องเป็น 5, 15 หรือ 60 นาที",
     }),
+  annual_investment_goal: optionalPositiveNumericString,
+  annual_wealth_goal: optionalPositiveNumericString,
   show_goal_card: z.boolean(),
   version: z.coerce.number().int().positive(),
 });
@@ -63,6 +76,8 @@ export async function updateProfileSettingsAction(
       base_currency: parsed.data.base_currency,
       timezone: parsed.data.timezone,
       price_refresh_minutes: parsed.data.price_refresh_minutes,
+      annual_investment_goal: parsed.data.annual_investment_goal,
+      annual_wealth_goal: parsed.data.annual_wealth_goal,
       show_goal_card: parsed.data.show_goal_card,
     })
     .eq("id", user.id)
@@ -91,7 +106,7 @@ export async function updateProfileSettingsAction(
 
   return {
     ok: true,
-    message: "บันทึกการตั้งค่าเริ่มต้นเรียบร้อยแล้ว",
+    message: "บันทึกการตั้งค่าและเป้าหมายเรียบร้อยแล้ว",
     newVersion: data.version,
   };
 }
