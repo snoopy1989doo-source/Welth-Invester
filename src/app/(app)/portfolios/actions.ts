@@ -15,6 +15,7 @@ import type { AssetClass, PriceProvider } from "@/types/database";
 
 const createPortfolioSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
+  icon: z.string().trim().max(16).optional().nullable(),
   portfolio_type: z.enum([
     "investment",
     "gold_precious",
@@ -31,6 +32,7 @@ const createPortfolioSchema = z.object({
 const updatePortfolioSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
+  icon: z.string().trim().max(16).optional().nullable(),
   portfolio_type: z.enum([
     "investment",
     "gold_precious",
@@ -87,6 +89,7 @@ export async function createPortfolioAction(
     .insert({
       user_id: user.id,
       name: parsed.data.name,
+      icon: parsed.data.icon || null,
       portfolio_type: parsed.data.portfolio_type,
       default_currency: parsed.data.default_currency,
       include_in_dashboard: parsed.data.include_in_dashboard,
@@ -159,6 +162,7 @@ export async function updatePortfolioAction(
     .from("portfolios")
     .update({
       name: parsed.data.name,
+      icon: parsed.data.icon ?? null,
       portfolio_type: parsed.data.portfolio_type,
       default_currency: parsed.data.default_currency,
       include_in_dashboard: parsed.data.include_in_dashboard,
@@ -307,6 +311,10 @@ export async function addHoldingToPortfolioAction(
               ? "GTA"
               : null,
         currency: d.currency,
+        logo_url:
+          d.asset_class === "us_stock" || d.asset_class === "us_etf"
+            ? `https://assets.parqet.com/logos/symbol/${encodeURIComponent(d.symbol)}?format=png`
+            : null,
         purity:
           d.asset_class === "gold_bar" || d.asset_class === "gold_ornament"
             ? "0.9650"

@@ -118,6 +118,169 @@ async function fetchYahooChartJson(
   return null;
 }
 
+function parseLooseNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/[,+%$]/g, "").trim();
+  if (!cleaned || cleaned === "N/D" || cleaned === "N/A") return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function toCnbcSymbol(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (upper === "^GSPC") return ".SPX";
+  if (upper === "^IXIC") return ".IXIC";
+  if (upper === "USDTHB=X") return "THB=";
+  return upper;
+}
+
+function toStooqSymbol(symbol: string): string {
+  const lower = symbol.trim().toLowerCase();
+  if (lower === "^gspc") return "^spx";
+  if (lower === "^ixic") return "^ndq";
+  if (lower === "usdthb=x") return "usdthb";
+  if (lower.includes(".") || lower.startsWith("^")) return lower;
+  return `${lower}.us`;
+}
+
+export async function fetchCnbcQuote(symbol: string): Promise<YahooQuote | null> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized || normalized.endsWith(".BK")) return null;
+
+  const cnbcSym = toCnbcSymbol(normalized);
+  try {
+    const url = `https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=${encodeURIComponent(cnbcSym)}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1`;
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "application/json",
+      },
+    });
+    if (!response.ok) return null;
+
+    const payload = (await response.json()) as {
+      FormattedQuoteResult?: {
+        FormattedQuote?: Array<{
+          last?: string;
+          previous_day_closing?: string;
+          change?: string;
+          change_pct?: string;
+          last_time?: string;
+          shortName?: string;
+          name?: string;
+          exchange?: string;
+          currencyCode?: string;
+        }>;
+      };
+    };
+
+    const q = payload.FormattedQuoteResult?.FormattedQuote?.[0];
+    if (!q) return null;
+
+    const price = parseLooseNumber(q.last);
+    if (price === null || price <= 0) return null;
+
+    const previousClose = parseLooseNumber(q.previous_day_closing);
+    const parsedChange = parseLooseNumber(q.change);
+    const parsedChangePct = parseLooseNumber(q.change_pct);
+
+    const change =
+      parsedChange !== null
+        ? parsedChange
+        : previousClose !== null && previousClose > 0
+          ? price - previousClose
+          : null;
+    const changePercent =
+      parsedChangePct !== null
+        ? parsedChangePct
+        : previousClose !== null && previousClose > 0
+          ? ((price - previousClose) / previousClose) * 100
+          : null;
+
+    let asOf = new Date().toISOString();
+    if (q.last_time) {
+      const parsedDate = new Date(q.last_time);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        asOf = parsedDate.toISOString();
+      }
+    }
+
+    return {
+      symbol: normalized,
+      price,
+      previousClose: previousClose !== null && previousClose > 0 ? previousClose : null,
+      change,
+      changePercent,
+      currency: inferCurrency(normalized, q.currencyCode),
+      asOf,
+      isDelayed: true,
+      provider: "yahoo",
+      shortName: q.shortName ?? q.name ?? null,
+      exchange: q.exchange ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchStooqQuote(symbol: string): Promise<YahooQuote | null> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized || normalized.endsWith(".BK")) return null;
+
+  const stooqSym = toStooqSymbol(normalized);
+  try {
+    const url = `https://stooq.com/q/l/?s=${encodeURIComponent(stooqSym)}&f=sd2t2ohlcv&h&e=csv`;
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "text/csv,text/plain,*/*",
+      },
+    });
+    if (!response.ok) return null;
+
+    const text = (await response.text()).trim();
+    if (!text || text.startsWith("<")) return null;
+
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) return null;
+
+    // Header: Symbol,Date,Time,Open,High,Low,Close,Volume
+    const cols = lines[1].split(",");
+    if (cols.length < 7) return null;
+
+    const dateStr = cols[1]?.trim();
+    const open = parseLooseNumber(cols[3]);
+    const close = parseLooseNumber(cols[6]);
+    if (close === null || close <= 0) return null;
+
+    const asOf =
+      dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+        ? new Date(`${dateStr}T21:00:00Z`).toISOString()
+        : new Date().toISOString();
+
+    return {
+      symbol: normalized,
+      price: close,
+      previousClose: open !== null && open > 0 ? open : null,
+      change: open !== null && open > 0 ? close - open : null,
+      changePercent: open !== null && open > 0 ? ((close - open) / open) * 100 : null,
+      currency: inferCurrency(normalized),
+      asOf,
+      isDelayed: true,
+      provider: "yahoo",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFallbackUsdThbQuote(): Promise<YahooQuote | null> {
   try {
     const response = await fetch("https://open.er-api.com/v6/latest/USD", {
@@ -166,9 +329,9 @@ export async function fetchYahooQuote(symbol: string): Promise<YahooQuote | null
   const meta = result?.meta;
   if (!meta) {
     if (normalized === "USDTHB=X") {
-      return fetchFallbackUsdThbQuote();
+      return (await fetchFallbackUsdThbQuote()) ?? (await fetchCnbcQuote(normalized));
     }
-    return null;
+    return (await fetchCnbcQuote(normalized)) ?? (await fetchStooqQuote(normalized));
   }
 
   let price =
@@ -188,7 +351,10 @@ export async function fetchYahooQuote(symbol: string): Promise<YahooQuote | null
   }
 
   if (price === null || price <= 0) {
-    return null;
+    if (normalized === "USDTHB=X") {
+      return (await fetchFallbackUsdThbQuote()) ?? (await fetchCnbcQuote(normalized));
+    }
+    return (await fetchCnbcQuote(normalized)) ?? (await fetchStooqQuote(normalized));
   }
 
   const previousCloseRaw = meta.chartPreviousClose ?? meta.previousClose ?? null;
@@ -265,6 +431,161 @@ export function getTimeframeStartDate(timeframe: Timeframe, now = new Date()): s
   }
 }
 
+function formatCnbcTimestamp(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${d}000000`;
+}
+
+export async function fetchCnbcHistory(
+  symbol: string,
+  timeframe: Timeframe
+): Promise<HistoryBar[]> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized || normalized.endsWith(".BK")) return [];
+
+  const now = new Date();
+  const startDateStr = getTimeframeStartDate(timeframe, now);
+  const startDate = startDateStr
+    ? new Date(`${startDateStr}T00:00:00Z`)
+    : new Date(Date.UTC(now.getUTCFullYear() - 5, now.getUTCMonth(), now.getUTCDate()));
+  // Pad 14 days earlier for 1W so weekends/holidays still yield enough bars
+  if (timeframe === "1W") {
+    startDate.setUTCDate(startDate.getUTCDate() - 14);
+  }
+
+  const cnbcSym = toCnbcSymbol(normalized);
+  const startStamp = formatCnbcTimestamp(startDate);
+  const endStamp = formatCnbcTimestamp(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+
+  try {
+    const url = `https://ts-api.cnbc.com/harmony/app/bars/${encodeURIComponent(cnbcSym)}/1D/${startStamp}/${endStamp}/adjusted/EST5EDT.json`;
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "application/json",
+      },
+    });
+    if (!response.ok) return [];
+
+    const payload = (await response.json()) as {
+      barData?: {
+        priceBars?: Array<{
+          open?: string | number;
+          high?: string | number;
+          low?: string | number;
+          close?: string | number;
+          tradeTime?: string;
+        }>;
+      };
+    };
+
+    const rawBars = payload.barData?.priceBars ?? [];
+    if (rawBars.length === 0) return [];
+
+    const currency = inferCurrency(normalized);
+    const deduped = new Map<string, HistoryBar>();
+
+    for (const item of rawBars) {
+      const close = parseLooseNumber(item.close);
+      if (close === null || close <= 0 || !item.tradeTime || item.tradeTime.length < 8) {
+        continue;
+      }
+      const time = `${item.tradeTime.slice(0, 4)}-${item.tradeTime.slice(4, 6)}-${item.tradeTime.slice(6, 8)}`;
+      const open = parseLooseNumber(item.open);
+      const high = parseLooseNumber(item.high);
+      const low = parseLooseNumber(item.low);
+
+      deduped.set(time, {
+        time,
+        open: open !== null && open > 0 ? open : null,
+        high: high !== null && high > 0 ? high : null,
+        low: low !== null && low > 0 ? low : null,
+        close,
+        currency,
+        provider: "yahoo",
+      });
+    }
+
+    let bars = Array.from(deduped.values()).sort((a, b) => a.time.localeCompare(b.time));
+    if (timeframe === "1W" && bars.length > 0 && startDateStr) {
+      const filtered = bars.filter((bar) => bar.time >= startDateStr);
+      bars = filtered.length >= 2 ? filtered : bars.slice(-5);
+    }
+    return bars;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchStooqHistory(
+  symbol: string,
+  timeframe: Timeframe
+): Promise<HistoryBar[]> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized || normalized.endsWith(".BK")) return [];
+
+  const stooqSym = toStooqSymbol(normalized);
+  try {
+    const url = `https://stooq.com/q/d/l/?s=${encodeURIComponent(stooqSym)}&i=d`;
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "text/csv,text/plain,*/*",
+      },
+    });
+    if (!response.ok) return [];
+
+    const text = (await response.text()).trim();
+    if (!text || text.startsWith("<")) return [];
+
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) return [];
+
+    const startDateStr = getTimeframeStartDate(timeframe);
+    const currency = inferCurrency(normalized);
+    const deduped = new Map<string, HistoryBar>();
+
+    // Header: Date,Open,High,Low,Close,Volume
+    for (let i = 1; i < lines.length; i += 1) {
+      const cols = lines[i].split(",");
+      if (cols.length < 5) continue;
+      const time = cols[0]?.trim();
+      if (!time || !/^\d{4}-\d{2}-\d{2}$/.test(time)) continue;
+      const close = parseLooseNumber(cols[4]);
+      if (close === null || close <= 0) continue;
+
+      const open = parseLooseNumber(cols[1]);
+      const high = parseLooseNumber(cols[2]);
+      const low = parseLooseNumber(cols[3]);
+
+      deduped.set(time, {
+        time,
+        open: open !== null && open > 0 ? open : null,
+        high: high !== null && high > 0 ? high : null,
+        low: low !== null && low > 0 ? low : null,
+        close,
+        currency,
+        provider: "yahoo",
+      });
+    }
+
+    let bars = Array.from(deduped.values()).sort((a, b) => a.time.localeCompare(b.time));
+    if (startDateStr && bars.length > 0) {
+      const filtered = bars.filter((bar) => bar.time >= startDateStr);
+      bars = filtered.length >= 2 ? filtered : bars.slice(-5);
+    }
+    return bars;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchYahooHistory(
   symbol: string,
   timeframe: Timeframe
@@ -281,7 +602,9 @@ export async function fetchYahooHistory(
 
   const result = payload?.chart?.result?.[0];
   if (!result?.timestamp || !result.indicators?.quote?.[0]) {
-    return [];
+    const cnbcBars = await fetchCnbcHistory(normalized, timeframe);
+    if (cnbcBars.length > 0) return cnbcBars;
+    return fetchStooqHistory(normalized, timeframe);
   }
 
   const currency = inferCurrency(normalized, result.meta?.currency);
@@ -340,6 +663,12 @@ export async function fetchYahooHistory(
       const filtered = bars.filter((bar) => bar.time >= startDate);
       bars = filtered.length >= 2 ? filtered : bars.slice(-5);
     }
+  }
+
+  if (bars.length === 0) {
+    const cnbcBars = await fetchCnbcHistory(normalized, timeframe);
+    if (cnbcBars.length > 0) return cnbcBars;
+    return fetchStooqHistory(normalized, timeframe);
   }
 
   return bars;

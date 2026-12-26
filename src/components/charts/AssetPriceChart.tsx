@@ -83,7 +83,7 @@ export function AssetPriceChart({
   markers = [],
   averageCost = null,
   allowTradingViewWidget = true,
-  height = 340,
+  height = 460,
 }: AssetPriceChartProps) {
   const [tab, setTab] = useState<"ledger" | "tradingview">("ledger");
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("6M");
@@ -173,7 +173,7 @@ export function AssetPriceChart({
 
     const chart = createChart(container, {
       width: container.clientWidth,
-      height,
+      height: container.clientHeight || height,
       layout: {
         background: { type: ColorType.Solid, color: "#0A0D12" },
         textColor: "#94A3B8",
@@ -245,7 +245,10 @@ export function AssetPriceChart({
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (entry && entry.contentRect.width > 0) {
-        chart.applyOptions({ width: Math.floor(entry.contentRect.width) });
+        chart.applyOptions({
+          width: Math.floor(entry.contentRect.width),
+          height: Math.floor(entry.contentRect.height) || height,
+        });
       }
     });
     resizeObserver.observe(container);
@@ -317,7 +320,7 @@ export function AssetPriceChart({
       </div>
 
       {tab === "tradingview" ? (
-        <TradingViewWidget symbol={symbol} exchange={exchange} height={height + 60} />
+        <TradingViewWidget symbol={symbol} exchange={exchange} />
       ) : filteredHistory.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gold/15 bg-obsidian/40 px-4 py-14 text-center">
           <p className="text-sm text-ink-secondary">
@@ -331,8 +334,7 @@ export function AssetPriceChart({
         <>
           <div
             ref={containerRef}
-            className="w-full overflow-hidden rounded-xl border border-gold/15 bg-obsidian"
-            style={{ minHeight: `${height}px` }}
+            className="h-[420px] w-full overflow-hidden rounded-xl border border-gold/15 bg-obsidian sm:h-[480px]"
           />
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-ink-secondary">
             <span className="inline-flex items-center gap-1.5">

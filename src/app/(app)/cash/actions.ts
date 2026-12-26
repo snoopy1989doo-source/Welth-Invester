@@ -45,6 +45,11 @@ const updateWalletSchema = z.object({
   version: z.coerce.number().int().positive(),
 });
 
+const deleteWalletSchema = z.object({
+  id: z.string().uuid(),
+  version: z.coerce.number().int().positive(),
+});
+
 const depositWithdrawSchema = z.object({
   wallet_id: z.string().uuid("กรุณาเลือกกระเป๋าเงินสด"),
   trade_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "รูปแบบวันที่ไม่ถูกต้อง"),
@@ -184,6 +189,123 @@ export async function updateCashAccountAction(
     ok: true,
     message: "บันทึกการแก้ไขกระเป๋าเงินสดเรียบร้อยแล้ว",
     data: { version: data.version },
+  };
+}
+
+export async function deleteCashAccountAction(
+  payload: z.input<typeof deleteWalletSchema>
+): Promise<CashActionResult<{ mode: "deleted" | "archived" }>> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, message: "ยังไม่ได้เชื่อมต่อ Supabase (.env.local)" };
+  }
+  const parsed = deleteWalletSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, message: "ข้อมูลไม่ถูกต้อง" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+
+  const { data: wallet, error: fetchErr } = await supabase
+    .from("cash_accounts")
+    .select("*")
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (fetchErr) {
+    console.error("[deleteCashAccountAction:fetch]", fetchErr);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(fetchErr, "ไม่สามารถตรวจสอบกระเป๋าเงินสดได้"),
+    };
+  }
+  if (!wallet) {
+    return { ok: false, message: "ไม่พบกระเป๋าเงินสดนี้" };
+  }
+  if (wallet.version !== parsed.data.version) {
+    return {
+      ok: false,
+      conflict: true,
+      message: "กระเป๋าเงินสดถูกแก้ไขจากอุปกรณ์อื่น กรุณารีเฟรชหน้าแล้วลองใหม่",
+    };
+  }
+
+  if (toNum(wallet.current_balance, 0) > 0.0000001) {
+    return {
+      ok: false,
+      message: `ไม่สามารถลบกระเป๋า "${wallet.name}" ได้ เนื่องจากยังมียอดคงเหลือ ${toNum(wallet.current_balance, 0).toFixed(2)} ${wallet.currency} กรุณาถอนหรือโอนเงินออกให้เหลือ 0 ก่อน`,
+    };
+  }
+
+  // Check if any transaction references this wallet (either primary or counter leg)
+  const [{ count: primaryCount }, { count: counterCount }] = await Promise.all([
+    supabase
+      .from("transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("cash_account_id", wallet.id),
+    supabase
+      .from("transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("counter_cash_account_id", wallet.id),
+  ]);
+
+  const txCount = (primaryCount ?? 0) + (counterCount ?? 0);
+
+  if (txCount === 0) {
+    const { error: delErr } = await supabase
+      .from("cash_accounts")
+      .delete()
+      .eq("id", wallet.id)
+      .eq("user_id", user.id)
+      .eq("version", parsed.data.version);
+
+    if (delErr) {
+      console.error("[deleteCashAccountAction:delete]", delErr);
+      return {
+        ok: false,
+        message: formatSupabaseActionError(delErr, "ไม่สามารถลบกระเป๋าเงินสดได้"),
+      };
+    }
+
+    revalidateCashRoutes([wallet.portfolio_id]);
+    return {
+      ok: true,
+      message: `ลบกระเป๋า "${wallet.name}" เรียบร้อยแล้ว`,
+      data: { mode: "deleted" },
+    };
+  }
+
+  const { data: archived, error: archErr } = await supabase
+    .from("cash_accounts")
+    .update({ is_archived: true })
+    .eq("id", wallet.id)
+    .eq("user_id", user.id)
+    .eq("version", parsed.data.version)
+    .select("id")
+    .maybeSingle();
+
+  if (archErr || !archived) {
+    if (archErr) console.error("[deleteCashAccountAction:archive]", archErr);
+    return {
+      ok: false,
+      conflict: !archErr,
+      message: archErr
+        ? formatSupabaseActionError(archErr, "ไม่สามารถเก็บกระเป๋าเข้าคลังได้")
+        : "กระเป๋าเงินสดถูกแก้ไขจากอุปกรณ์อื่น กรุณารีเฟรชหน้าแล้วลองใหม่",
+    };
+  }
+
+  revalidateCashRoutes([wallet.portfolio_id]);
+  return {
+    ok: true,
+    message: `เก็บกระเป๋า "${wallet.name}" เข้าคลังเรียบร้อยแล้ว (รักษาประวัติธุรกรรมเดิมไว้ครบถ้วน)`,
+    data: { mode: "archived" },
   };
 }
 

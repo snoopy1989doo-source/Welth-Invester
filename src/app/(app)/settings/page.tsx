@@ -11,6 +11,7 @@ export default async function SettingsPage() {
   let userEmail: string | null = null;
   let initialValues = {
     display_name: "เจ้าของพอร์ต",
+    avatar_url: null as string | null,
     base_currency: "THB" as CurrencyCode,
     timezone: "Asia/Bangkok",
     price_refresh_minutes: 15 as 5 | 15 | 60,
@@ -34,7 +35,7 @@ export default async function SettingsPage() {
         supabase
           .from("profiles")
           .select(
-            "display_name, base_currency, timezone, price_refresh_minutes, annual_investment_goal, annual_wealth_goal, show_goal_card, version"
+            "display_name, avatar_url, base_currency, timezone, price_refresh_minutes, annual_investment_goal, annual_wealth_goal, show_goal_card, version"
           )
           .eq("id", user.id)
           .maybeSingle(),
@@ -51,10 +52,33 @@ export default async function SettingsPage() {
           .limit(50),
       ]);
 
-      if (profileRes.data) {
+      if (profileRes.error?.code === "42703") {
+        const { data: legacyProfile } = await supabase
+          .from("profiles")
+          .select(
+            "display_name, base_currency, timezone, price_refresh_minutes, annual_investment_goal, annual_wealth_goal, show_goal_card, version"
+          )
+          .eq("id", user.id)
+          .maybeSingle();
+        if (legacyProfile) {
+          initialValues = {
+            display_name:
+              legacyProfile.display_name ?? user.email?.split("@")[0] ?? "เจ้าของพอร์ต",
+            avatar_url: null,
+            base_currency: legacyProfile.base_currency,
+            timezone: legacyProfile.timezone,
+            price_refresh_minutes: legacyProfile.price_refresh_minutes,
+            annual_investment_goal: legacyProfile.annual_investment_goal ?? "",
+            annual_wealth_goal: legacyProfile.annual_wealth_goal ?? "",
+            show_goal_card: legacyProfile.show_goal_card,
+            version: legacyProfile.version,
+          };
+        }
+      } else if (profileRes.data) {
         const profile = profileRes.data;
         initialValues = {
           display_name: profile.display_name ?? user.email?.split("@")[0] ?? "เจ้าของพอร์ต",
+          avatar_url: profile.avatar_url ?? null,
           base_currency: profile.base_currency,
           timezone: profile.timezone,
           price_refresh_minutes: profile.price_refresh_minutes,

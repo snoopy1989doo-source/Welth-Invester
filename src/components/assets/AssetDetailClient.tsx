@@ -23,6 +23,7 @@ import {
   type AssetTradeMarker,
 } from "@/components/charts/AssetPriceChart";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
+import { AssetLogo } from "@/components/ui/AssetLogo";
 import { useToast } from "@/components/ui/ToastProvider";
 import { recordManualValuationAction } from "@/app/(app)/portfolios/actions";
 
@@ -190,18 +191,12 @@ export function AssetDetailClient({
             กลับไปหน้าสินทรัพย์ทั้งหมด
           </Link>
           <div className="mt-2 flex items-center gap-3">
-            {asset.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={asset.logo_url}
-                alt={asset.symbol}
-                className="h-11 w-11 rounded-xl border border-gold/25 bg-obsidian object-contain p-1"
-              />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-sm font-bold text-gold-soft">
-                {asset.symbol.slice(0, 4)}
-              </div>
-            )}
+            <AssetLogo
+              symbol={asset.symbol}
+              assetClass={asset.asset_class}
+              logoUrl={asset.logo_url}
+              size="lg"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-semibold text-ink-primary sm:text-2xl">

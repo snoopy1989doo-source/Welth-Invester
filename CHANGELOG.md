@@ -1,5 +1,15 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.3.0 (2026-12-26) — โลโก้หุ้นอัตโนมัติ, ราคาสำรองไม่ติดบล็อก Vercel, ขยายความสูงกราฟ, อัปโหลด Avatar, อีโมจิพอร์ต, ค้นหาสินทรัพย์แบบพิมพ์ และแก้/ลบกระเป๋าเงินสด
+
+- **แก้ราคาตลาดติดบล็อก/Rate-limit บน Vercel (`src/lib/market/yahoo.ts`):** เพิ่มแหล่งดึงราคาและกราฟรายวันสำรองแบบไม่ต้องใช้ API Key ผ่าน **CNBC Quote & Harmony Bars API** และ **Stooq CSV** (พร้อมตรวจจับ HTML และ Timeout `4.5s`) เพื่อให้หุ้นสหรัฐฯ (`WMT`, `MSFT`, `NVDA`, `O` ฯลฯ) และกราฟ `/api/market/history` แสดงราคาจริงได้เสมอแม้ Yahoo Finance บล็อก IP ของ Serverless
+- **โลโก้หุ้น/ETF อัตโนมัติ (`src/lib/market/logos.ts`, `src/components/ui/AssetLogo.tsx`):** แสดงโลโก้จริงแบบไล่ลำดับสำรอง (`logo_url` → Parqet → FMP → Monogram สีทอง) ครอบคลุม Dashboard, หน้ารายละเอียดพอร์ต, หน้ารายการ/รายละเอียดสินทรัพย์, ธุรกรรม และช่องค้นหาสินทรัพย์
+- **ขยายความสูงกราฟราคาหุ้น (`AssetPriceChart.tsx`, `TradingViewWidget.tsx`):** ปรับความสูงกราฟใน `/assets/[id]` เป็น `h-[420px] sm:h-[480px]` (Lightweight Charts) และ `h-[460px] sm:h-[540px]` (TradingView Widget) ให้อ่านแท่งเทียน หมุดซื้อขาย และอินดิเคเตอร์ได้เต็มตาทั้งเดสก์ท็อปและมือถือ
+- **อัปโหลดรูปโปรไฟล์ (Avatar) และอีโมจิประจำพอร์ต:** เพิ่ม Migration `supabase/migrations/20261226000003_profile_avatar_and_portfolio_icon.sql` (`profiles.avatar_url`, `portfolios.icon`), ระบบครอปและย่อรูป `160×160` ฝั่ง Client ในหน้าตั้งค่าพร้อมแสดงใน Sidebar และเมนูมือถือ, และตัวเลือกอีโมจิพอร์ต (`PortfolioIconPicker`) พร้อมสุ่มอีโมจิเริ่มต้นอัตโนมัติ
+- **ค้นหาสินทรัพย์แบบพิมพ์ (`AssetSearchCombobox.tsx`):** แทนที่ dropdown `<select>` เดิมในหน้าธุรกรรมด้วย Combobox พิมพ์ค้นหาด้วยสัญลักษณ์/ชื่อพร้อมโลโก้และปุ่มลูกศรคีย์บอร์ด รองรับสินทรัพย์จำนวนมากได้อย่างลื่นไหล
+- **ปรับปรุงหน้าเงินสด (`/cash`):** เชื่อมเรต FX สดจาก `resolveLiveMarketPrices`, เพิ่มปุ่มแก้ไขชื่อและลบ/เก็บถาวรกระเป๋าเงินสดบนการ์ดแต่ละใบ (ป้องกันการลบเมื่อยอดคงเหลือ > 0), และนำหมวด "เงินสดไว้ช้อน" ออกจาก UI เพื่อความกระชับ
+- **ตรวจสอบ QA ผ่านครบ:** `npm run typecheck`, `npm run build` และทดสอบดึงราคาสดครบทุกแหล่งผ่าน 0 errors
+
 ## v1.2.0 (2026-12-26) — แก้ราคา cost_fallback ตรงตลาดจริง, แคชเร็วขึ้น, ปุ่มสลับ THB/USD หน้า Dashboard และปรับข้อความ UI
 
 - **แก้ราคาตลาดขึ้น `cost_fallback` บน Server Components:** เพิ่ม `resolveLiveMarketPrices` พร้อม In-memory TTL Cache (5 นาที), In-flight Request Deduplication และ Timeout `4.5s` ใน `src/lib/market/price-service.ts` เชื่อมเข้าทุกหน้าหลัก (`/`, `/portfolios`, `/portfolios/[id]`, `/assets`, `/assets/[id]`, `/dividends`, `/quarterly`) ให้ดึงราคาตลาดจริงและ FX `USDTHB=X` ทันทีแม้ไม่ได้ตั้ง `SUPABASE_SERVICE_ROLE_KEY` พร้อมเสิร์ฟจากแคชใน `<5ms`

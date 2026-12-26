@@ -1,6 +1,7 @@
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { buildMarketPriceMap, formatSupabaseActionError, toNum } from "@/lib/finance";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import { CashClient } from "@/components/cash/CashClient";
 import { ErrorState } from "@/components/ui/StateViews";
 
@@ -93,7 +94,8 @@ export default async function CashPage({ searchParams }: CashPageProps) {
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const timezone = profile?.timezone ?? "Asia/Bangkok";
-  const priceMap = buildMarketPriceMap(marketPrices ?? []);
+  const liveMarketRows = await resolveLiveMarketPrices(["USDTHB=X"], marketPrices ?? []);
+  const priceMap = buildMarketPriceMap(liveMarketRows);
   const usdToThb =
     priceMap["USDTHB=X"]?.price ??
     priceMap["USD/THB"]?.price ??

@@ -16,8 +16,24 @@ const optionalPositiveNumericString = z
     return Number.isFinite(num) && num >= 0 ? num.toFixed(2) : null;
   });
 
+const optionalAvatarUrl = z
+  .string()
+  .trim()
+  .max(120_000, "ขนาดรูปโปรไฟล์ใหญ่เกินไป กรุณาเลือกรูปอื่น")
+  .optional()
+  .nullable()
+  .refine(
+    (val) => {
+      if (!val || val === "") return true;
+      return val.startsWith("data:image/") || val.startsWith("https://");
+    },
+    { message: "รูปแบบรูปโปรไฟล์ไม่ถูกต้อง" }
+  )
+  .transform((val) => (!val || val === "" ? null : val));
+
 const updateProfileSchema = z.object({
   display_name: z.string().trim().min(1, "กรุณาระบุชื่อแสดงผล").max(80, "ชื่อแสดงผลยาวเกินไป"),
+  avatar_url: optionalAvatarUrl,
   base_currency: z.enum(["THB", "USD"]),
   timezone: z.string().trim().min(1, "กรุณาเลือกเขตเวลา"),
   price_refresh_minutes: z.coerce
@@ -73,6 +89,7 @@ export async function updateProfileSettingsAction(
     .from("profiles")
     .update({
       display_name: parsed.data.display_name,
+      avatar_url: parsed.data.avatar_url,
       base_currency: parsed.data.base_currency,
       timezone: parsed.data.timezone,
       price_refresh_minutes: parsed.data.price_refresh_minutes,
@@ -88,7 +105,10 @@ export async function updateProfileSettingsAction(
   if (error) {
     return {
       ok: false,
-      message: "ไม่สามารถบันทึกการตั้งค่าได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง",
+      message:
+        error.code === "42703"
+          ? "ยังไม่ได้รัน Migration เพิ่มคอลัมน์ avatar_url ใน Supabase กรุณารันไฟล์ 20261226000003 ก่อน"
+          : "ไม่สามารถบันทึกการตั้งค่าได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง",
     };
   }
 
@@ -102,7 +122,7 @@ export async function updateProfileSettingsAction(
   }
 
   revalidatePath("/settings");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
 
   return {
     ok: true,

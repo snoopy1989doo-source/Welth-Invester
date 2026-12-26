@@ -49,6 +49,7 @@ export type Database = {
         Row: {
           id: string;
           display_name: string | null;
+          avatar_url: string | null;
           base_currency: CurrencyCode;
           timezone: string;
           price_refresh_minutes: 5 | 15 | 60;
@@ -62,6 +63,7 @@ export type Database = {
         Insert: {
           id: string;
           display_name?: string | null;
+          avatar_url?: string | null;
           base_currency?: CurrencyCode;
           timezone?: string;
           price_refresh_minutes?: 5 | 15 | 60;
@@ -71,6 +73,7 @@ export type Database = {
         };
         Update: {
           display_name?: string | null;
+          avatar_url?: string | null;
           base_currency?: CurrencyCode;
           timezone?: string;
           price_refresh_minutes?: 5 | 15 | 60;
@@ -85,6 +88,7 @@ export type Database = {
           id: string;
           user_id: string;
           name: string;
+          icon: string | null;
           portfolio_type: PortfolioType;
           default_currency: CurrencyCode;
           include_in_dashboard: boolean;
@@ -100,6 +104,7 @@ export type Database = {
           id?: string;
           user_id: string;
           name: string;
+          icon?: string | null;
           portfolio_type?: PortfolioType;
           default_currency?: CurrencyCode;
           include_in_dashboard?: boolean;
@@ -110,6 +115,7 @@ export type Database = {
         };
         Update: {
           name?: string;
+          icon?: string | null;
           portfolio_type?: PortfolioType;
           default_currency?: CurrencyCode;
           include_in_dashboard?: boolean;

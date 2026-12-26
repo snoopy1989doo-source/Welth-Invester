@@ -34,6 +34,7 @@ import {
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useToast } from "@/components/ui/ToastProvider";
 import { EmptyState } from "@/components/ui/StateViews";
+import { AssetLogo } from "@/components/ui/AssetLogo";
 import {
   PortfolioChart,
   type BenchmarkSeriesPoint,
@@ -934,13 +935,21 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                     <Link
                       key={`${pos.portfolioId}-${pos.assetId}`}
                       href={`/assets/${pos.assetId}`}
-                      className="flex items-center justify-between rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 transition-colors hover:border-gold/35"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 transition-colors hover:border-gold/35"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-ink-primary">
-                          {pos.symbol}
-                        </p>
-                        <p className="truncate text-[11px] text-ink-muted">{pos.name}</p>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <AssetLogo
+                          symbol={pos.symbol}
+                          assetClass={pos.assetClass}
+                          logoUrl={pos.logoUrl}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-ink-primary">
+                            {pos.symbol}
+                          </p>
+                          <p className="truncate text-[11px] text-ink-muted">{pos.name}</p>
+                        </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
                         <p className="text-xs font-semibold text-emerald-profit">
@@ -966,13 +975,21 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                     <Link
                       key={`${pos.portfolioId}-${pos.assetId}`}
                       href={`/assets/${pos.assetId}`}
-                      className="flex items-center justify-between rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 transition-colors hover:border-gold/35"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 transition-colors hover:border-gold/35"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-ink-primary">
-                          {pos.symbol}
-                        </p>
-                        <p className="truncate text-[11px] text-ink-muted">{pos.name}</p>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <AssetLogo
+                          symbol={pos.symbol}
+                          assetClass={pos.assetClass}
+                          logoUrl={pos.logoUrl}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-ink-primary">
+                            {pos.symbol}
+                          </p>
+                          <p className="truncate text-[11px] text-ink-muted">{pos.name}</p>
+                        </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
                         <p className="text-xs font-semibold text-crimson-loss">
@@ -1044,6 +1061,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
               <p className="text-xs font-medium text-ink-secondary">สรุปรายพอร์ต ({wealth.portfolios.length})</p>
               {wealth.portfolios.slice(0, 4).map((p) => {
                 const ind = getSignIndicator(p.totalProfitBase);
+                const portfolioRow = portfolioById.get(p.portfolioId);
                 return (
                   <Link
                     key={p.portfolioId}
@@ -1051,7 +1069,13 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                     className="flex items-center justify-between rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 text-xs transition-colors hover:border-gold/35"
                   >
                     <div className="flex items-center gap-2">
-                      <Layers className="h-3.5 w-3.5 text-gold" />
+                      {portfolioRow?.icon ? (
+                        <span className="text-base leading-none" aria-hidden="true">
+                          {portfolioRow.icon}
+                        </span>
+                      ) : (
+                        <Layers className="h-3.5 w-3.5 text-gold" />
+                      )}
                       <span className="font-semibold text-ink-primary">{p.name}</span>
                     </div>
                     <div className="text-right tabular-nums">
@@ -1128,9 +1152,16 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                           {asset ? (
                             <Link
                               href={`/assets/${asset.id}`}
-                              className="rounded bg-prussian/50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-primary hover:text-gold-soft"
+                              className="inline-flex items-center gap-1.5 rounded bg-prussian/50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-primary hover:text-gold-soft"
                             >
-                              {asset.symbol}
+                              <AssetLogo
+                                symbol={asset.symbol}
+                                assetClass={asset.asset_class}
+                                logoUrl={asset.logo_url}
+                                size="sm"
+                                className="h-4 w-4 rounded"
+                              />
+                              <span>{asset.symbol}</span>
                             </Link>
                           ) : null}
                         </div>

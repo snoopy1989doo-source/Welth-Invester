@@ -27,6 +27,8 @@ import {
   type TransactionRow,
 } from "@/lib/finance";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
+import { AssetLogo } from "@/components/ui/AssetLogo";
+import { AssetSearchCombobox } from "@/components/ui/AssetSearchCombobox";
 import { EmptyState } from "@/components/ui/StateViews";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
@@ -96,6 +98,7 @@ export function TransactionsClient({
 
   // Filters
   const [portfolioFilter, setPortfolioFilter] = useState(initialPortfolioId);
+  const [assetFilter, setAssetFilter] = useState(initialAssetId);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
 
@@ -184,6 +187,7 @@ export function TransactionsClient({
     const q = search.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (portfolioFilter && tx.portfolio_id !== portfolioFilter) return false;
+      if (assetFilter && tx.asset_id !== assetFilter) return false;
       if (typeFilter !== "all" && tx.tx_type !== typeFilter) return false;
       if (!q) return true;
       const asset = tx.asset_id ? assetMap.get(tx.asset_id) : null;
@@ -194,7 +198,7 @@ export function TransactionsClient({
         tx.trade_date.includes(q)
       );
     });
-  }, [transactions, portfolioFilter, typeFilter, search, assetMap]);
+  }, [transactions, portfolioFilter, assetFilter, typeFilter, search, assetMap]);
 
   function openCreateModal() {
     setEditingTx(null);
@@ -449,6 +453,17 @@ export function TransactionsClient({
             </option>
           ))}
         </select>
+        <div className="w-full sm:w-56">
+          <AssetSearchCombobox
+            assets={assets}
+            value={assetFilter}
+            onChange={setAssetFilter}
+            allowAllOption
+            allOptionLabel="ทุกสินทรัพย์"
+            placeholder="กรองตามสินทรัพย์..."
+            ariaLabel="กรองตามสินทรัพย์"
+          />
+        </div>
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
@@ -529,9 +544,15 @@ export function TransactionsClient({
                         {asset ? (
                           <Link
                             href={`/assets/${asset.id}`}
-                            className="font-semibold text-gold-soft hover:underline"
+                            className="inline-flex items-center gap-2 font-semibold text-gold-soft hover:underline"
                           >
-                            {asset.symbol}
+                            <AssetLogo
+                              symbol={asset.symbol}
+                              assetClass={asset.asset_class}
+                              logoUrl={asset.logo_url}
+                              size="sm"
+                            />
+                            <span>{asset.symbol}</span>
                           </Link>
                         ) : (
                           <span className="text-ink-muted">—</span>
@@ -744,21 +765,13 @@ export function TransactionsClient({
                   <label className="mb-1 block text-xs font-medium text-ink-primary">
                     สินทรัพย์ <span className="text-crimson-loss">*</span>
                   </label>
-                  <select
-                    required
+                  <AssetSearchCombobox
+                    assets={assets}
                     value={assetId}
-                    onChange={(e) => handleAssetSelect(e.target.value)}
-                    className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary"
-                  >
-                    <option value="">-- เลือกสินทรัพย์ --</option>
-                    {assets
-                      .filter((a) => !a.is_archived)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.symbol} — {a.name} ({a.currency})
-                        </option>
-                      ))}
-                  </select>
+                    onChange={handleAssetSelect}
+                    placeholder="พิมพ์ชื่อย่อหรือชื่อสินทรัพย์ เช่น WMT, AAPL..."
+                    ariaLabel="เลือกสินทรัพย์สำหรับธุรกรรม"
+                  />
                   {assets.length === 0 ? (
                     <p className="mt-1 text-xs text-gold-soft">
                       ยังไม่มีสินทรัพย์ —{" "}

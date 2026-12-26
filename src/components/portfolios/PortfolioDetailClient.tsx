@@ -27,6 +27,7 @@ import {
   type TransactionRow,
 } from "@/lib/finance";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
+import { AssetLogo } from "@/components/ui/AssetLogo";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import {
@@ -47,7 +48,7 @@ interface PortfolioDetailClientProps {
 
 const WALLET_ROLE_LABELS: Record<CashAccountRow["wallet_role"], string> = {
   main: "เงินสดหลัก",
-  dip_reserve: "เงินสดไว้ช้อน",
+  dip_reserve: "เงินสดสำรอง",
   dividend_pool: "กองเงินปันผล",
   other: "อื่น ๆ",
 };
@@ -317,6 +318,14 @@ export function PortfolioDetailClient({
             กลับไปหน้าพอร์ตทั้งหมด
           </Link>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+            {portfolio.icon ? (
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-lg"
+                aria-hidden="true"
+              >
+                {portfolio.icon}
+              </span>
+            ) : null}
             <h1 className="text-xl font-semibold text-ink-primary sm:text-2xl">
               {portfolio.name}
             </h1>
@@ -475,9 +484,6 @@ export function PortfolioDetailClient({
             <h2 className="text-base font-semibold text-ink-primary">
               สินทรัพย์ที่ถือครอง ({summary.positions.length})
             </h2>
-            <p className="text-xs text-ink-muted">
-              แสดงจำนวนคงเหลือ, ราคาปัจจุบัน + 1D%, ต้นทุนเฉลี่ย/รวม, มูลค่าตลาด ({baseCurrency}) และกำไร/ขาดทุน
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -544,9 +550,12 @@ export function PortfolioDetailClient({
                           href={`/assets/${pos.assetId}`}
                           className="group flex items-center gap-2.5"
                         >
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gold/20 bg-prussian/35 text-xs font-bold text-gold-soft">
-                            {pos.symbol.slice(0, 4)}
-                          </div>
+                          <AssetLogo
+                            symbol={pos.symbol}
+                            assetClass={pos.assetClass}
+                            logoUrl={pos.logoUrl}
+                            size="md"
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <p className="font-semibold text-ink-primary group-hover:text-gold-soft">

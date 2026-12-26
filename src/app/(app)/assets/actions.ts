@@ -81,7 +81,11 @@ export async function createAssetAction(
       asset_class: parsed.data.asset_class,
       exchange: parsed.data.exchange || null,
       currency: parsed.data.currency,
-      logo_url: parsed.data.logo_url || null,
+      logo_url:
+        parsed.data.logo_url ||
+        (parsed.data.asset_class === "us_stock" || parsed.data.asset_class === "us_etf"
+          ? `https://assets.parqet.com/logos/symbol/${encodeURIComponent(parsed.data.symbol)}?format=png`
+          : null),
       purity: parsed.data.purity ? parsed.data.purity.toFixed(4) : null,
       weight_unit: parsed.data.weight_unit ?? null,
       price_provider: parsed.data.price_provider,

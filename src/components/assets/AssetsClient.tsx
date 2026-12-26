@@ -22,6 +22,7 @@ import {
   type PositionSummary,
 } from "@/lib/finance";
 import { EmptyState } from "@/components/ui/StateViews";
+import { AssetLogo } from "@/components/ui/AssetLogo";
 import { useToast } from "@/components/ui/ToastProvider";
 import { createAssetAction } from "@/app/(app)/assets/actions";
 
@@ -272,18 +273,12 @@ export function AssetsClient({
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      {asset.logo_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={asset.logo_url}
-                          alt={asset.symbol}
-                          className="h-10 w-10 shrink-0 rounded-xl border border-gold/20 bg-obsidian object-contain p-1"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-xs font-bold text-gold-soft">
-                          {asset.symbol.slice(0, 4)}
-                        </div>
-                      )}
+                      <AssetLogo
+                        symbol={asset.symbol}
+                        assetClass={asset.asset_class}
+                        logoUrl={asset.logo_url}
+                        size="md"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h2 className="truncate text-base font-semibold text-ink-primary group-hover:text-gold-soft">

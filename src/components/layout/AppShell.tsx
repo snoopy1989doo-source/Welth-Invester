@@ -25,6 +25,7 @@ interface AppShellProps {
   children: React.ReactNode;
   userEmail: string | null;
   displayName: string | null;
+  avatarUrl?: string | null;
   baseCurrency: string;
   supabaseConfigured: boolean;
 }
@@ -57,11 +58,13 @@ export function AppShell({
   children,
   userEmail,
   displayName,
+  avatarUrl = null,
   baseCurrency,
   supabaseConfigured,
 }: AppShellProps) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  const avatarInitial = (displayName ?? userEmail ?? "W").trim().charAt(0).toUpperCase();
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -115,13 +118,27 @@ export function AppShell({
         </nav>
 
         <div className="border-t border-gold/10 p-4">
-          <div className="mb-3 min-w-0">
-            <p className="truncate text-xs font-medium text-ink-primary">
-              {displayName ?? "บัญชีส่วนตัว"}
-            </p>
-            <p className="truncate text-[11px] text-ink-muted">
-              {userEmail ?? (supabaseConfigured ? "ไม่ได้เข้าสู่ระบบ" : "โหมดตั้งค่า (.env.local)")}
-            </p>
+          <div className="mb-3 flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gold/30 bg-gradient-to-br from-prussian to-obsidian text-xs font-bold text-gold-soft">
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={displayName ?? "รูปโปรไฟล์"}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span>{avatarInitial}</span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink-primary">
+                {displayName ?? "บัญชีส่วนตัว"}
+              </p>
+              <p className="truncate text-[11px] text-ink-muted">
+                {userEmail ?? (supabaseConfigured ? "ไม่ได้เข้าสู่ระบบ" : "โหมดตั้งค่า (.env.local)")}
+              </p>
+            </div>
           </div>
           {userEmail ? (
             <form action={signOutAction}>
@@ -271,8 +288,29 @@ export function AppShell({
             className="absolute inset-0 bg-black/70 backdrop-blur-xs"
           />
           <div className="surface-card absolute inset-x-0 bottom-0 rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <span className="text-sm font-semibold text-ink-primary">เมนูเพิ่มเติม</span>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gold/30 bg-gradient-to-br from-prussian to-obsidian text-xs font-bold text-gold-soft">
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarUrl}
+                      alt={displayName ?? "รูปโปรไฟล์"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span>{avatarInitial}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-ink-primary">
+                    {displayName ?? "เมนูเพิ่มเติม"}
+                  </span>
+                  {userEmail ? (
+                    <span className="block truncate text-[11px] text-ink-muted">{userEmail}</span>
+                  ) : null}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}

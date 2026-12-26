@@ -11,6 +11,7 @@ export default async function ProtectedAppLayout({
   const configured = isSupabaseConfigured();
   let userEmail: string | null = null;
   let displayName: string | null = null;
+  let avatarUrl: string | null = null;
   let baseCurrency = "THB";
 
   if (configured) {
@@ -21,14 +22,25 @@ export default async function ProtectedAppLayout({
 
     if (user) {
       userEmail = user.email ?? null;
-      const { data: profile } = await supabase
+      const { data: profile, error: profileErr } = await supabase
         .from("profiles")
-        .select("display_name, base_currency")
+        .select("display_name, avatar_url, base_currency")
         .eq("id", user.id)
         .maybeSingle();
 
-      displayName = profile?.display_name ?? null;
-      baseCurrency = profile?.base_currency ?? "THB";
+      if (profileErr?.code === "42703") {
+        const { data: legacyProfile } = await supabase
+          .from("profiles")
+          .select("display_name, base_currency")
+          .eq("id", user.id)
+          .maybeSingle();
+        displayName = legacyProfile?.display_name ?? null;
+        baseCurrency = legacyProfile?.base_currency ?? "THB";
+      } else {
+        displayName = profile?.display_name ?? null;
+        avatarUrl = profile?.avatar_url ?? null;
+        baseCurrency = profile?.base_currency ?? "THB";
+      }
     }
   }
 
@@ -36,6 +48,7 @@ export default async function ProtectedAppLayout({
     <AppShell
       userEmail={userEmail}
       displayName={displayName}
+      avatarUrl={avatarUrl}
       baseCurrency={baseCurrency}
       supabaseConfigured={configured}
     >

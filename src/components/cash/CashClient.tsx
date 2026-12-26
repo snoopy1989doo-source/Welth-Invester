@@ -8,8 +8,10 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Pencil,
   Plus,
   RefreshCw,
+  Trash2,
   Wallet,
   X,
 } from "lucide-react";
@@ -29,10 +31,12 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import {
   createCashAccountAction,
+  deleteCashAccountAction,
   recordCashDepositAction,
   recordCashWithdrawalAction,
   recordFxExchangeAction,
   recordInternalTransferAction,
+  updateCashAccountAction,
   type InsufficientCashInfo,
 } from "@/app/(app)/cash/actions";
 
@@ -51,7 +55,7 @@ type CashActionMode = "deposit" | "withdrawal" | "internal_transfer" | "fx_excha
 
 const WALLET_ROLE_LABELS: Record<WalletRole, string> = {
   main: "เงินสดหลัก",
-  dip_reserve: "เงินสดไว้ช้อน",
+  dip_reserve: "เงินสดสำรอง",
   dividend_pool: "กองเงินปันผล",
   other: "อื่น ๆ",
 };
@@ -72,6 +76,10 @@ export function CashClient({
 
   const [portfolioFilter, setPortfolioFilter] = useState(initialPortfolioFilter);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingWallet, setEditingWallet] = useState<CashAccountRow | null>(null);
+  const [editWalletName, setEditWalletName] = useState("");
+  const [editWalletRole, setEditWalletRole] = useState<WalletRole>("main");
+  const [editConflictMsg, setEditConflictMsg] = useState<string | null>(null);
 
   // Create Wallet Form
   const [newWalletPortfolioId, setNewWalletPortfolioId] = useState(
@@ -158,6 +166,57 @@ export function CashClient({
     }
     return 0;
   }, [amount, fxRate, liveFx.rate, usdToThb, sourceWallet, destWallet]);
+
+  function openEditWallet(w: CashAccountRow) {
+    setEditingWallet(w);
+    setEditWalletName(w.name);
+    setEditWalletRole(w.wallet_role === "dip_reserve" ? "other" : w.wallet_role);
+    setEditConflictMsg(null);
+  }
+
+  function handleUpdateWallet(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingWallet) return;
+    setEditConflictMsg(null);
+    startTransition(async () => {
+      const res = await updateCashAccountAction({
+        id: editingWallet.id,
+        name: editWalletName,
+        wallet_role: editWalletRole,
+        version: editingWallet.version,
+      });
+      if (!res.ok) {
+        if (res.conflict) setEditConflictMsg(res.message);
+        showToast({ variant: res.conflict ? "warning" : "error", title: res.message });
+        return;
+      }
+      showToast({ variant: "success", title: res.message });
+      setEditingWallet(null);
+      router.refresh();
+    });
+  }
+
+  function handleDeleteWallet(w: CashAccountRow) {
+    if (
+      !window.confirm(
+        `ยืนยันลบ/เก็บเข้าคลังกระเป๋า "${w.name}"? (หากมีประวัติธุรกรรมจะเก็บเข้าคลังโดยอัตโนมัติ)`
+      )
+    ) {
+      return;
+    }
+    startTransition(async () => {
+      const res = await deleteCashAccountAction({
+        id: w.id,
+        version: w.version,
+      });
+      if (!res.ok) {
+        showToast({ variant: res.conflict ? "warning" : "error", title: res.message });
+        return;
+      }
+      showToast({ variant: "success", title: res.message });
+      router.refresh();
+    });
+  }
 
   function handleCreateWallet(e: React.FormEvent) {
     e.preventDefault();
@@ -286,7 +345,7 @@ export function CashClient({
             เงินสดและกระเป๋าเงิน (Cash Ledger)
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            แยกกระเป๋า THB / USD และเงินสดไว้ช้อน คุมยอดไม่ให้ติดลบอย่างเข้มงวด
+            แยกกระเป๋าเงินสด THB / USD ตามพอร์ต คุมยอดไม่ให้ติดลบอย่างเข้มงวด
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -319,7 +378,7 @@ export function CashClient({
         <EmptyState
           badge={isConfigured ? "เริ่มสร้างพอร์ตก่อน" : "รอเชื่อมต่อฐานข้อมูล"}
           title="ยังไม่มีพอร์ตและกระเป๋าเงินสด"
-          description="สร้างพอร์ตการลงทุนก่อน จากนั้นคุณสามารถแยกกระเป๋าเงินสด THB, USD และเงินสดไว้ช้อนได้หลายใบต่อพอร์ต"
+          description="สร้างพอร์ตการลงทุนก่อน จากนั้นคุณสามารถแยกกระเป๋าเงินสด THB และ USD ได้หลายใบต่อพอร์ต"
           action={
             isConfigured ? (
               <Link
@@ -334,14 +393,14 @@ export function CashClient({
       ) : (
         <>
           {/* Summary KPI */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div className="surface-card rounded-2xl p-4">
               <p className="text-xs text-ink-muted">เงินสดรวมทั้งหมด ({baseCurrency})</p>
               <p className="mt-1.5 text-2xl font-semibold text-ink-primary tabular-nums">
                 {formatCurrency(totals.totalBase, baseCurrency)}
               </p>
               <p className="mt-1 text-[11px] text-ink-secondary tabular-nums">
-                อ้างอิง FX {usdToThb.toFixed(2)} THB/USD
+                อ้างอิง FX {(liveFx.rate ?? usdToThb).toFixed(2)} THB/USD
               </p>
             </div>
             <div className="surface-card rounded-2xl p-4">
@@ -354,12 +413,6 @@ export function CashClient({
               <p className="text-xs text-ink-muted">ยอดเงินสด USD</p>
               <p className="mt-1.5 text-2xl font-semibold text-ink-primary tabular-nums">
                 {formatCurrency(totals.usd, "USD")}
-              </p>
-            </div>
-            <div className="surface-card rounded-2xl p-4">
-              <p className="text-xs text-ink-muted">เงินสดไว้ช้อน (Dip Reserve)</p>
-              <p className="mt-1.5 text-2xl font-semibold text-gold-soft tabular-nums">
-                {formatCurrency(totals.dipBase, baseCurrency)}
               </p>
             </div>
           </div>
@@ -391,15 +444,30 @@ export function CashClient({
                                 {w.name}
                               </h3>
                             </div>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                w.wallet_role === "dip_reserve"
-                                  ? "bg-gold/15 text-gold-soft"
-                                  : "bg-slate-elevated text-ink-secondary"
-                              }`}
-                            >
-                              {WALLET_ROLE_LABELS[w.wallet_role]}
-                            </span>
+                            <div className="flex items-center gap-1">
+                              <span className="shrink-0 rounded-full bg-slate-elevated px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                {WALLET_ROLE_LABELS[w.wallet_role]}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openEditWallet(w)}
+                                aria-label={`แก้ไขกระเป๋า ${w.name}`}
+                                title="แก้ไขชื่อกระเป๋า"
+                                className="rounded-lg p-1 text-ink-muted hover:bg-slate-elevated hover:text-gold-soft"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => handleDeleteWallet(w)}
+                                aria-label={`ลบกระเป๋า ${w.name}`}
+                                title="ลบหรือเก็บกระเป๋าเข้าคลัง"
+                                className="rounded-lg p-1 text-ink-muted hover:bg-crimson-loss/15 hover:text-crimson-loss disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <p className="mt-3 text-xl font-semibold text-ink-primary tabular-nums">
                             {formatCurrency(w.current_balance, w.currency)}
@@ -732,7 +800,7 @@ export function CashClient({
                       type="text"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="เช่น โอนเข้าเก็บไว้ช้อน หรือ แลกเงินซื้อหุ้น US"
+                      placeholder="เช่น โอนเข้ากระเป๋าหลัก หรือ แลกเงินซื้อหุ้น US"
                       className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-gold/60 focus:outline-none"
                     />
                   </div>
@@ -878,7 +946,7 @@ export function CashClient({
                   required
                   value={newWalletName}
                   onChange={(e) => setNewWalletName(e.target.value)}
-                  placeholder="เช่น เงินสดไว้ช้อน USD, กระเป๋าหลัก THB"
+                  placeholder="เช่น กระเป๋าหลัก USD, กระเป๋าเงินปันผล"
                   className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary focus:border-gold/60 focus:outline-none"
                 />
               </div>
@@ -891,7 +959,6 @@ export function CashClient({
                     className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary focus:border-gold/60 focus:outline-none"
                   >
                     <option value="main">เงินสดหลัก</option>
-                    <option value="dip_reserve">เงินสดไว้ช้อน</option>
                     <option value="dividend_pool">กองเงินปันผล</option>
                     <option value="other">อื่น ๆ</option>
                   </select>
@@ -927,6 +994,82 @@ export function CashClient({
                   className="rounded-xl bg-gold px-5 py-2 text-xs font-semibold text-obsidian hover:bg-gold-soft disabled:opacity-50"
                 >
                   {isPending ? "กำลังสร้าง..." : "สร้างกระเป๋า"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+      {/* Edit Wallet Modal */}
+      {editingWallet ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="แก้ไขกระเป๋าเงินสด"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+        >
+          <div className="surface-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-gold/15 pb-3">
+              <div className="flex items-center gap-2">
+                <Pencil className="h-4 w-4 text-gold" />
+                <h2 className="text-base font-semibold text-ink-primary">
+                  แก้ไขกระเป๋าเงินสด ({editingWallet.currency})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingWallet(null)}
+                className="rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {editConflictMsg ? (
+              <div className="mt-3 rounded-xl border border-gold/50 bg-gold/10 p-3 text-xs text-gold-soft">
+                {editConflictMsg}
+              </div>
+            ) : null}
+
+            <form onSubmit={handleUpdateWallet} className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-primary">
+                  ชื่อกระเป๋า <span className="text-crimson-loss">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editWalletName}
+                  onChange={(e) => setEditWalletName(e.target.value)}
+                  className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary focus:border-gold/60 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-primary">บทบาท</label>
+                <select
+                  value={editWalletRole}
+                  onChange={(e) => setEditWalletRole(e.target.value as WalletRole)}
+                  className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3 py-2.5 text-sm text-ink-primary focus:border-gold/60 focus:outline-none"
+                >
+                  <option value="main">เงินสดหลัก</option>
+                  <option value="dividend_pool">กองเงินปันผล</option>
+                  <option value="other">อื่น ๆ</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingWallet(null)}
+                  className="rounded-xl border border-gold/20 px-4 py-2 text-xs font-medium text-ink-secondary"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="rounded-xl bg-gold px-5 py-2 text-xs font-semibold text-obsidian hover:bg-gold-soft disabled:opacity-50"
+                >
+                  {isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
                 </button>
               </div>
             </form>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useMemo, useRef, useState, useTransition } from "react";
 import {
   Save,
   RefreshCw,
@@ -9,6 +9,8 @@ import {
   Activity,
   History,
   Database as DatabaseIcon,
+  Camera,
+  Trash2,
 } from "lucide-react";
 import { useToast } from "@/components/ui/ToastProvider";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
@@ -29,6 +31,7 @@ interface ProviderStatusItem {
 interface SettingsFormProps {
   initialValues: {
     display_name: string;
+    avatar_url: string | null;
     base_currency: CurrencyCode;
     timezone: string;
     price_refresh_minutes: 5 | 15 | 60;
@@ -80,6 +83,9 @@ export function SettingsForm({
   const [isPending, startTransition] = useTransition();
 
   const [displayName, setDisplayName] = useState(initialValues.display_name);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(initialValues.avatar_url);
+  const [processingAvatar, setProcessingAvatar] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [baseCurrency, setBaseCurrency] = useState<CurrencyCode>(initialValues.base_currency);
   const [timezone, setTimezone] = useState(initialValues.timezone);
   const [priceRefreshMinutes, setPriceRefreshMinutes] = useState<5 | 15 | 60>(
@@ -125,11 +131,84 @@ export function SettingsForm({
   const [exportingFormat, setExportingFormat] = useState<"json" | "csv" | null>(null);
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
 
+  async function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast({
+        variant: "error",
+        title: "ไฟล์ไม่ใช่รูปภาพ",
+        description: "กรุณาเลือกไฟล์รูปภาพ (JPG, PNG, WebP)",
+      });
+      return;
+    }
+
+    setProcessingAvatar(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("read_error"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("img_error"));
+          img.onload = () => {
+            const size = 160;
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("canvas_error"));
+              return;
+            }
+
+            // Center-crop to square
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+            // Try WebP first, then JPEG, keeping size < 45KB
+            let encoded = canvas.toDataURL("image/webp", 0.82);
+            if (!encoded.startsWith("data:image/webp") || encoded.length > 60_000) {
+              encoded = canvas.toDataURL("image/jpeg", 0.8);
+            }
+            if (encoded.length > 60_000) {
+              encoded = canvas.toDataURL("image/jpeg", 0.6);
+            }
+            resolve(encoded);
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      });
+
+      setAvatarUrl(dataUrl);
+      showToast({
+        variant: "info",
+        title: "เตรียมรูปโปรไฟล์แล้ว",
+        description: "กดปุ่ม 'บันทึกการตั้งค่า' เพื่อยืนยันการอัปเดตรูปโปรไฟล์",
+      });
+    } catch {
+      showToast({
+        variant: "error",
+        title: "ไม่สามารถประมวลผลรูปภาพได้",
+        description: "กรุณาลองเลือกรูปภาพอื่น",
+      });
+    } finally {
+      setProcessingAvatar(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
       const result = await updateProfileSettingsAction({
         display_name: displayName,
+        avatar_url: avatarUrl,
         base_currency: baseCurrency,
         timezone,
         price_refresh_minutes: priceRefreshMinutes,
@@ -248,6 +327,60 @@ export function SettingsForm({
           <span className="rounded-full border border-gold/20 bg-obsidian/70 px-2.5 py-1 text-[11px] text-ink-muted tabular-nums">
             v{version}
           </span>
+        </div>
+
+        {/* User Avatar Uploader */}
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-gold/15 bg-obsidian/60 p-4">
+          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-gold/35 bg-gradient-to-br from-prussian to-obsidian text-lg font-bold text-gold-soft shadow-sm">
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarUrl}
+                alt={displayName || "รูปโปรไฟล์"}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span>{(displayName || userEmail || "W").trim().charAt(0).toUpperCase()}</span>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2">
+            <div>
+              <p className="text-sm font-medium text-ink-primary">รูปโปรไฟล์ (Avatar)</p>
+              <p className="text-xs text-ink-secondary">
+                เลือกจากแกลเลอรีหรือเครื่องของคุณ ระบบจะครอปและบีบอัดเป็น 160×160 อัตโนมัติ
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarFileChange}
+                className="hidden"
+                aria-label="อัปโหลดรูปโปรไฟล์"
+              />
+              <button
+                type="button"
+                disabled={processingAvatar}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gold/30 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold-soft transition-colors hover:bg-gold/20 disabled:opacity-50"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{processingAvatar ? "กำลังย่อรูป..." : "เลือกรูปโปรไฟล์"}</span>
+              </button>
+              {avatarUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setAvatarUrl(null)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-crimson-loss/30 bg-crimson-loss/10 px-3 py-1.5 text-xs font-medium text-crimson-loss transition-colors hover:bg-crimson-loss/20"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>ลบรูป</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

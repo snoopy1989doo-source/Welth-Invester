@@ -27,6 +27,10 @@ import {
 } from "@/lib/finance";
 import { EmptyState } from "@/components/ui/StateViews";
 import { useToast } from "@/components/ui/ToastProvider";
+import {
+  getRandomPortfolioIcon,
+  PortfolioIconPicker,
+} from "@/components/ui/PortfolioIconPicker";
 import { createPortfolioAction, updatePortfolioAction } from "@/app/(app)/portfolios/actions";
 
 interface PortfoliosClientProps {
@@ -78,6 +82,7 @@ export function PortfoliosClient({
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
 
   const [name, setName] = useState("");
+  const [icon, setIcon] = useState("📈");
   const [portfolioType, setPortfolioType] = useState<PortfolioType>("investment");
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(baseCurrency);
   const [includeInDashboard, setIncludeInDashboard] = useState(true);
@@ -92,6 +97,7 @@ export function PortfoliosClient({
     setEditing(null);
     setConflictMsg(null);
     setName("");
+    setIcon(getRandomPortfolioIcon());
     setPortfolioType("investment");
     setDefaultCurrency(baseCurrency);
     setIncludeInDashboard(true);
@@ -105,6 +111,7 @@ export function PortfoliosClient({
     setEditing(portfolio);
     setConflictMsg(null);
     setName(portfolio.name);
+    setIcon(portfolio.icon ?? "📈");
     setPortfolioType(portfolio.portfolio_type);
     setDefaultCurrency(portfolio.default_currency);
     setIncludeInDashboard(portfolio.include_in_dashboard);
@@ -129,6 +136,7 @@ export function PortfoliosClient({
         const res = await updatePortfolioAction({
           id: editing.id,
           name,
+          icon: icon.trim() || null,
           portfolio_type: portfolioType,
           default_currency: defaultCurrency,
           include_in_dashboard: includeInDashboard,
@@ -147,6 +155,7 @@ export function PortfoliosClient({
       } else {
         const res = await createPortfolioAction({
           name,
+          icon: icon.trim() || null,
           portfolio_type: portfolioType,
           default_currency: defaultCurrency,
           include_in_dashboard: includeInDashboard,
@@ -170,6 +179,7 @@ export function PortfoliosClient({
       const res = await updatePortfolioAction({
         id: portfolio.id,
         name: portfolio.name,
+        icon: portfolio.icon,
         portfolio_type: portfolio.portfolio_type,
         default_currency: portfolio.default_currency,
         include_in_dashboard: portfolio.include_in_dashboard,
@@ -267,7 +277,13 @@ export function PortfoliosClient({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-gold">
-                        <Icon className="h-5 w-5" />
+                        {portfolio.icon ? (
+                          <span className="text-xl leading-none" aria-hidden="true">
+                            {portfolio.icon}
+                          </span>
+                        ) : (
+                          <Icon className="h-5 w-5" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -414,6 +430,8 @@ export function PortfoliosClient({
                   className="w-full rounded-xl border border-gold/20 bg-obsidian/80 px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-gold/60 focus:outline-none focus:ring-2 focus:ring-gold/25"
                 />
               </div>
+
+              <PortfolioIconPicker value={icon} onChange={setIcon} />
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>

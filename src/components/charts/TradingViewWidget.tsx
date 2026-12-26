@@ -29,7 +29,7 @@ function normalizeTradingViewSymbol(symbol: string, exchange?: string | null): s
 export function TradingViewWidget({
   symbol,
   exchange,
-  height = 420,
+  height,
 }: TradingViewWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const tvSymbol = normalizeTradingViewSymbol(symbol, exchange);
@@ -42,7 +42,7 @@ export function TradingViewWidget({
 
     const widgetWrapper = document.createElement("div");
     widgetWrapper.className = "tradingview-widget-container__widget";
-    widgetWrapper.style.height = `${height}px`;
+    widgetWrapper.style.height = "100%";
     widgetWrapper.style.width = "100%";
 
     const script = document.createElement("script");
@@ -74,14 +74,14 @@ export function TradingViewWidget({
     return () => {
       container.innerHTML = "";
     };
-  }, [tvSymbol, height]);
+  }, [tvSymbol]);
 
   return (
     <div className="overflow-hidden rounded-xl border border-gold/15 bg-obsidian">
       <div
         ref={containerRef}
-        className="tradingview-widget-container w-full"
-        style={{ height: `${height}px` }}
+        className="tradingview-widget-container h-[460px] w-full sm:h-[540px]"
+        style={height ? { height: `${height}px` } : undefined}
       />
       <div className="flex items-center justify-between border-t border-gold/10 bg-slate-surface/80 px-3 py-1.5 text-[11px] text-ink-muted">
         <span>TradingView Technical Chart ({tvSymbol})</span>
