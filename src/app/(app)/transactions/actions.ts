@@ -6,6 +6,7 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   computeTransactionNetAmount,
+  formatSupabaseActionError,
   roundTo,
   toFixedString,
   toNum,
@@ -215,10 +216,13 @@ export async function createTransactionAction(
       .maybeSingle();
 
     if (walletErr || !updatedWallet) {
+      if (walletErr) console.error("[createTransactionAction:wallet]", walletErr);
       return {
         ok: false,
         conflict: !walletErr,
-        message: "ยอดเงินสดเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชหน้าแล้วลองใหม่",
+        message: walletErr
+          ? formatSupabaseActionError(walletErr, "ไม่สามารถปรับยอดกระเป๋าเงินสดได้")
+          : "ยอดเงินสดเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชหน้าแล้วลองใหม่",
       };
     }
     walletBackup = {
@@ -258,6 +262,7 @@ export async function createTransactionAction(
     .single();
 
   if (insertErr || !inserted) {
+    console.error("[createTransactionAction:insert]", insertErr);
     if (walletBackup) {
       await supabase
         .from("cash_accounts")
@@ -265,7 +270,10 @@ export async function createTransactionAction(
         .eq("id", walletBackup.id)
         .eq("user_id", user.id);
     }
-    return { ok: false, message: "ไม่สามารถบันทึกธุรกรรมได้ กรุณาลองใหม่อีกครั้ง" };
+    return {
+      ok: false,
+      message: formatSupabaseActionError(insertErr, "ไม่สามารถบันทึกธุรกรรมได้"),
+    };
   }
 
   revalidateAllLedgerRoutes(d.portfolio_id, d.asset_id);
@@ -399,10 +407,13 @@ export async function updateTransactionAction(
     .maybeSingle();
 
   if (updErr || !updated) {
+    if (updErr) console.error("[updateTransactionAction]", updErr);
     return {
       ok: false,
       conflict: !updErr,
-      message: "ตรวจพบการแก้ไขพร้อมกันจากอุปกรณ์อื่น กรุณารีเฟรชหน้าก่อนบันทึกใหม่",
+      message: updErr
+        ? formatSupabaseActionError(updErr, "ไม่สามารถแก้ไขรายการธุรกรรมได้")
+        : "ตรวจพบการแก้ไขพร้อมกันจากอุปกรณ์อื่น กรุณารีเฟรชหน้าก่อนบันทึกใหม่",
     };
   }
 
@@ -517,10 +528,13 @@ export async function softDeleteTransactionAction(
     .maybeSingle();
 
   if (error || !deleted) {
+    if (error) console.error("[softDeleteTransactionAction]", error);
     return {
       ok: false,
       conflict: !error,
-      message: "ไม่สามารถลบรายการได้ อาจมีการแก้ไขจากอุปกรณ์อื่น",
+      message: error
+        ? formatSupabaseActionError(error, "ไม่สามารถลบรายการธุรกรรมได้")
+        : "ไม่สามารถลบรายการได้ อาจมีการแก้ไขจากอุปกรณ์อื่น",
     };
   }
 
@@ -554,7 +568,12 @@ export async function getTransactionAuditLogsAction(
     .limit(30);
 
   if (error) {
-    return { ok: false, logs: [], message: "ไม่สามารถโหลดประวัติ Audit Log ได้" };
+    console.error("[getTransactionAuditLogsAction]", error);
+    return {
+      ok: false,
+      logs: [],
+      message: formatSupabaseActionError(error, "ไม่สามารถโหลดประวัติ Audit Log ได้"),
+    };
   }
 
   return { ok: true, logs: data ?? [] };
@@ -677,7 +696,11 @@ export async function revertTransactionFromAuditAction(
     .maybeSingle();
 
   if (error || !updated) {
-    return { ok: false, message: "ไม่สามารถย้อนกลับข้อมูลได้ กรุณาลองใหม่" };
+    if (error) console.error("[revertTransactionFromAuditAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(error, "ไม่สามารถย้อนกลับข้อมูลได้"),
+    };
   }
 
   revalidateAllLedgerRoutes(currentTx.portfolio_id, currentTx.asset_id);

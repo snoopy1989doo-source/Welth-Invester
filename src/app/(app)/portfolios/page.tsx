@@ -3,10 +3,12 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   buildMarketPriceMap,
   computePortfolioSummary,
+  formatSupabaseActionError,
   toNum,
   type PortfolioSummary,
 } from "@/lib/finance";
 import { PortfoliosClient } from "@/components/portfolios/PortfoliosClient";
+import { ErrorState } from "@/components/ui/StateViews";
 
 export default async function PortfoliosPage() {
   if (!isSupabaseConfigured()) {
@@ -38,7 +40,7 @@ export default async function PortfoliosPage() {
 
   const [
     { data: profile },
-    { data: portfolios },
+    { data: portfolios, error: portfoliosErr },
     { data: cashAccounts },
     { data: assets },
     { data: transactions },
@@ -62,6 +64,18 @@ export default async function PortfoliosPage() {
     supabase.from("manual_valuations").select("*").eq("user_id", user.id),
     supabase.from("market_prices").select("*"),
   ]);
+
+  if (portfoliosErr) {
+    return (
+      <ErrorState
+        title="ไม่สามารถโหลดข้อมูลพอร์ตจากฐานข้อมูลได้"
+        description={formatSupabaseActionError(
+          portfoliosErr,
+          "เกิดข้อผิดพลาดในการเชื่อมต่อตาราง portfolios"
+        )}
+      />
+    );
+  }
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const priceMap = buildMarketPriceMap(marketPrices ?? []);

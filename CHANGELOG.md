@@ -1,5 +1,12 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.0.1 (2026-12-26) — แก้บั๊กสิทธิ์ตารางสร้างพอร์ต, เพิ่ม Vercel Cron และแถบแจ้งเตือน Offline
+
+- **แก้บั๊กสร้างพอร์ตไม่ได้ (`42501: permission denied`):** เพิ่ม Migration `supabase/migrations/20261226000002_grant_authenticated_privileges.sql` เพื่อกำหนด `GRANT` ระดับ schema/ตารางให้ role `authenticated` (ยังคงบังคับ RLS เจ้าของบัญชีครบถ้วน) และ `service_role`, เพิ่มตัวแปลงข้อผิดพลาดภาษาไทยพร้อมรหัส DB (`src/lib/finance/errors.ts`) ใน actions ทั้ง 4 หน้า (`portfolios`, `cash`, `assets`, `transactions`) และแสดง `<ErrorState>` เมื่ออ่านฐานข้อมูลไม่สำเร็จแทนการซ่อนเป็นหน้าว่าง
+- **ตั้งเวลาภาพถ่ายยอดรายไตรมาสอัตโนมัติ (Vercel Cron):** เพิ่ม `vercel.json` ตั้งเวลาเรียก `/api/cron/quarterly-snapshot` สิ้นไตรมาส (`0 17 31 3,12 *` และ `0 17 30 6,9 *` UTC = เที่ยงคืนเวลาประเทศไทย, รองรับแผน Vercel Hobby) พร้อมปรับการคำนวณงวดไตรมาสและวันที่ใน `route.ts` ให้ตรงกับเขตเวลา `Asia/Bangkok`
+- **แถบแจ้งเตือนออฟไลน์สำหรับมือถือ/PWA:** เพิ่ม `src/components/layout/OfflineBanner.tsx` ใน `AppShell.tsx` แจ้งเตือนเมื่อไม่มีอินเทอร์เน็ตและซ่อนอัตโนมัติพร้อม Toast เมื่อกลับมาออนไลน์โดยไม่ล้นจอมือถือ
+- **ตรวจสอบ QA ผ่านครบ:** `npm run typecheck` และ `npm run build` ผ่าน 0 errors
+
 ## v1.0.0 (2026-12-26) — Sessions 3–9 (MVP Core + Phase 2 + QA)
 
 ### Session 3 — พอร์ตการลงทุน บัญชีเงินสด และ Ledger พื้นฐาน

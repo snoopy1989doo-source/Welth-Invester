@@ -19,6 +19,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { signOutAction } from "@/app/login/actions";
+import { OfflineBanner } from "@/components/layout/OfflineBanner";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -171,6 +172,9 @@ export function AppShell({
             </Link>
           </div>
         </header>
+
+        {/* Offline indicator banner for mobile PWA / desktop */}
+        <OfflineBanner />
 
         {/* Subtle Setup Banner when .env.local is not yet configured */}
         {!supabaseConfigured ? (

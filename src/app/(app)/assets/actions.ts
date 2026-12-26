@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { formatSupabaseActionError } from "@/lib/finance";
 
 const createAssetSchema = z.object({
   symbol: z
@@ -89,10 +90,15 @@ export async function createAssetAction(
     .single();
 
   if (error || !data) {
-    if (error?.code === "23505") {
-      return { ok: false, message: `มีสินทรัพย์ ${parsed.data.symbol} ในหมวดนี้อยู่แล้ว` };
-    }
-    return { ok: false, message: "ไม่สามารถเพิ่มสินทรัพย์ได้ กรุณาลองใหม่อีกครั้ง" };
+    console.error("[createAssetAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(
+        error,
+        "ไม่สามารถเพิ่มสินทรัพย์ได้",
+        `มีสินทรัพย์ ${parsed.data.symbol} ในหมวดนี้อยู่แล้ว`
+      ),
+    };
   }
 
   revalidatePath("/assets");
@@ -142,7 +148,11 @@ export async function updateAssetAction(
     .maybeSingle();
 
   if (error) {
-    return { ok: false, message: "ไม่สามารถแก้ไขข้อมูลสินทรัพย์ได้" };
+    console.error("[updateAssetAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(error, "ไม่สามารถแก้ไขข้อมูลสินทรัพย์ได้"),
+    };
   }
   if (!data) {
     return {

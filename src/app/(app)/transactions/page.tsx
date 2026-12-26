@@ -1,7 +1,8 @@
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { buildMarketPriceMap, toNum } from "@/lib/finance";
+import { buildMarketPriceMap, formatSupabaseActionError, toNum } from "@/lib/finance";
 import { TransactionsClient } from "@/components/transactions/TransactionsClient";
+import { ErrorState } from "@/components/ui/StateViews";
 
 interface TransactionsPageProps {
   searchParams: Promise<{ portfolio?: string; asset?: string }>;
@@ -47,10 +48,10 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
 
   const [
     { data: profile },
-    { data: portfolios },
+    { data: portfolios, error: portfoliosErr },
     { data: wallets },
     { data: assets },
-    { data: transactions },
+    { data: transactions, error: txErr },
     { data: marketPrices },
   ] = await Promise.all([
     supabase
@@ -84,6 +85,18 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
       .limit(200),
     supabase.from("market_prices").select("*"),
   ]);
+
+  if (portfoliosErr || txErr) {
+    return (
+      <ErrorState
+        title="ไม่สามารถโหลดข้อมูลธุรกรรมได้"
+        description={formatSupabaseActionError(
+          portfoliosErr ?? txErr,
+          "เกิดข้อผิดพลาดในการเชื่อมต่อตาราง transactions"
+        )}
+      />
+    );
+  }
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const timezone = profile?.timezone ?? "Asia/Bangkok";

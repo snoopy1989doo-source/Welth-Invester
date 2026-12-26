@@ -33,12 +33,31 @@ function getQuarterBounds(periodKey: string): { startDate: string; endDate: stri
   };
 }
 
-function getDefaultPeriodKey(isCron: boolean, now = new Date()): string {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth() + 1; // 1..12
-  const day = now.getUTCDate();
+function getBangkokDateParts(now = new Date()): {
+  year: number;
+  month: number;
+  day: number;
+  isoDate: string;
+} {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = formatter.formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value ?? now.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === "month")?.value ?? now.getUTCMonth() + 1);
+  const day = Number(parts.find((p) => p.type === "day")?.value ?? now.getUTCDate());
+  const isoDate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return { year, month, day, isoDate };
+}
 
-  // If Vercel Cron fires in the first 3 days of a new quarter, snapshot the quarter that just closed
+function getDefaultPeriodKey(isCron: boolean, now = new Date()): string {
+  const { year, month, day } = getBangkokDateParts(now);
+
+  // When Vercel Cron fires at 17:00 UTC on quarter-end (00:00–00:59 Asia/Bangkok on day 1 of the new quarter),
+  // or during the first 3 days of a new quarter, snapshot the quarter that just closed.
   if (isCron && day <= 3 && (month === 1 || month === 4 || month === 7 || month === 10)) {
     if (month === 1) return `${year - 1}-Q4`;
     const prevQ = Math.floor((month - 1) / 3);
@@ -220,7 +239,7 @@ async function computeAndStoreSnapshotForUser(params: {
   }
 
   const { startDate, endDate } = getQuarterBounds(periodKey);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getBangkokDateParts().isoDate;
   const snapshotDate = today < endDate ? today : endDate;
 
   const [profileRes, portfoliosRes, cashRes, assetsRes, txRes, manualRes] = await Promise.all([

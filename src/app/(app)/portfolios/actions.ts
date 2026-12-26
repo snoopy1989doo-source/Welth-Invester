@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { toFixedString } from "@/lib/finance";
+import { formatSupabaseActionError, toFixedString } from "@/lib/finance";
 
 const createPortfolioSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
@@ -90,14 +90,20 @@ export async function createPortfolioAction(
     .single();
 
   if (error || !portfolio) {
-    if (error?.code === "23505") {
-      return { ok: false, message: "มีชื่อพอร์ตนี้อยู่แล้ว กรุณาใช้ชื่ออื่น" };
-    }
-    return { ok: false, message: "ไม่สามารถสร้างพอร์ตได้ กรุณาลองใหม่อีกครั้ง" };
+    console.error("[createPortfolioAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(
+        error,
+        "ไม่สามารถสร้างพอร์ตได้",
+        "มีชื่อพอร์ตนี้อยู่แล้ว กรุณาใช้ชื่ออื่น"
+      ),
+    };
   }
 
+  let walletWarning = "";
   if (parsed.data.create_default_wallet) {
-    await supabase.from("cash_accounts").insert({
+    const { error: walletErr } = await supabase.from("cash_accounts").insert({
       user_id: user.id,
       portfolio_id: portfolio.id,
       name: `เงินสดหลัก (${parsed.data.default_currency})`,
@@ -105,6 +111,10 @@ export async function createPortfolioAction(
       currency: parsed.data.default_currency,
       current_balance: "0.00000000",
     });
+    if (walletErr) {
+      console.error("[createPortfolioAction:defaultWallet]", walletErr);
+      walletWarning = ` (แต่สร้างกระเป๋าเงินสดเริ่มต้นไม่สำเร็จ: ${formatSupabaseActionError(walletErr, "กรุณาสร้างกระเป๋าในหน้าเงินสด")})`;
+    }
   }
 
   revalidatePath("/portfolios");
@@ -113,7 +123,7 @@ export async function createPortfolioAction(
 
   return {
     ok: true,
-    message: `สร้างพอร์ต "${parsed.data.name}" เรียบร้อยแล้ว`,
+    message: `สร้างพอร์ต "${parsed.data.name}" เรียบร้อยแล้ว${walletWarning}`,
     data: { id: portfolio.id },
   };
 }
@@ -156,10 +166,15 @@ export async function updatePortfolioAction(
     .maybeSingle();
 
   if (error) {
-    if (error.code === "23505") {
-      return { ok: false, message: "มีชื่อพอร์ตนี้อยู่แล้ว กรุณาใช้ชื่ออื่น" };
-    }
-    return { ok: false, message: "ไม่สามารถบันทึกการแก้ไขพอร์ตได้" };
+    console.error("[updatePortfolioAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(
+        error,
+        "ไม่สามารถบันทึกการแก้ไขพอร์ตได้",
+        "มีชื่อพอร์ตนี้อยู่แล้ว กรุณาใช้ชื่ออื่น"
+      ),
+    };
   }
 
   if (!data) {
@@ -220,7 +235,11 @@ export async function recordManualValuationAction(
     .single();
 
   if (error || !data) {
-    return { ok: false, message: "ไม่สามารถบันทึกมูลค่าประเมินได้" };
+    console.error("[recordManualValuationAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(error, "ไม่สามารถบันทึกมูลค่าประเมินได้"),
+    };
   }
 
   revalidatePath(`/portfolios/${parsed.data.portfolio_id}`);

@@ -1,7 +1,8 @@
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { buildMarketPriceMap, toNum } from "@/lib/finance";
+import { buildMarketPriceMap, formatSupabaseActionError, toNum } from "@/lib/finance";
 import { CashClient } from "@/components/cash/CashClient";
+import { ErrorState } from "@/components/ui/StateViews";
 
 interface CashPageProps {
   searchParams: Promise<{ portfolio?: string }>;
@@ -45,8 +46,8 @@ export default async function CashPage({ searchParams }: CashPageProps) {
 
   const [
     { data: profile },
-    { data: portfolios },
-    { data: wallets },
+    { data: portfolios, error: portfoliosErr },
+    { data: wallets, error: walletsErr },
     { data: cashTxs },
     { data: marketPrices },
   ] = await Promise.all([
@@ -77,6 +78,18 @@ export default async function CashPage({ searchParams }: CashPageProps) {
       .limit(50),
     supabase.from("market_prices").select("*"),
   ]);
+
+  if (portfoliosErr || walletsErr) {
+    return (
+      <ErrorState
+        title="ไม่สามารถโหลดข้อมูลกระเป๋าเงินสดได้"
+        description={formatSupabaseActionError(
+          portfoliosErr ?? walletsErr,
+          "เกิดข้อผิดพลาดในการเชื่อมต่อตาราง cash_accounts"
+        )}
+      />
+    );
+  }
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const timezone = profile?.timezone ?? "Asia/Bangkok";

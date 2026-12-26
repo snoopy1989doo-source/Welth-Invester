@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  formatSupabaseActionError,
   roundTo,
   toFixedString,
   toNum,
@@ -114,10 +115,15 @@ export async function createCashAccountAction(
     .single();
 
   if (error || !data) {
-    if (error?.code === "23505") {
-      return { ok: false, message: "มีกระเป๋าชื่อนี้ในพอร์ตแล้ว กรุณาใช้ชื่ออื่น" };
-    }
-    return { ok: false, message: "ไม่สามารถสร้างกระเป๋าเงินสดได้" };
+    console.error("[createCashAccountAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(
+        error,
+        "ไม่สามารถสร้างกระเป๋าเงินสดได้",
+        "มีกระเป๋าชื่อนี้ในพอร์ตแล้ว กรุณาใช้ชื่ออื่น"
+      ),
+    };
   }
 
   revalidateCashRoutes([parsed.data.portfolio_id]);
@@ -159,7 +165,11 @@ export async function updateCashAccountAction(
     .maybeSingle();
 
   if (error) {
-    return { ok: false, message: "ไม่สามารถแก้ไขกระเป๋าเงินสดได้" };
+    console.error("[updateCashAccountAction]", error);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(error, "ไม่สามารถแก้ไขกระเป๋าเงินสดได้"),
+    };
   }
   if (!data) {
     return {
@@ -220,10 +230,13 @@ export async function recordCashDepositAction(
     .maybeSingle();
 
   if (updateErr || !updatedWallet) {
+    if (updateErr) console.error("[recordCashDepositAction:wallet]", updateErr);
     return {
       ok: false,
       conflict: !updateErr,
-      message: "ยอดเงินสดมีการเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชแล้วลองใหม่",
+      message: updateErr
+        ? formatSupabaseActionError(updateErr, "ไม่สามารถปรับยอดเงินสดได้")
+        : "ยอดเงินสดมีการเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชแล้วลองใหม่",
     };
   }
 
@@ -244,13 +257,17 @@ export async function recordCashDepositAction(
   });
 
   if (txErr) {
+    console.error("[recordCashDepositAction:tx]", txErr);
     // Rollback cash balance
     await supabase
       .from("cash_accounts")
       .update({ current_balance: wallet.current_balance })
       .eq("id", wallet.id)
       .eq("user_id", user.id);
-    return { ok: false, message: "ไม่สามารถบันทึกรายการฝากเงินได้" };
+    return {
+      ok: false,
+      message: formatSupabaseActionError(txErr, "ไม่สามารถบันทึกรายการฝากเงินได้"),
+    };
   }
 
   revalidateCashRoutes([wallet.portfolio_id]);
@@ -316,10 +333,13 @@ export async function recordCashWithdrawalAction(
     .maybeSingle();
 
   if (updateErr || !updatedWallet) {
+    if (updateErr) console.error("[recordCashDepositAction:wallet]", updateErr);
     return {
       ok: false,
       conflict: !updateErr,
-      message: "ยอดเงินสดมีการเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชแล้วลองใหม่",
+      message: updateErr
+        ? formatSupabaseActionError(updateErr, "ไม่สามารถปรับยอดเงินสดได้")
+        : "ยอดเงินสดมีการเปลี่ยนแปลงจากอุปกรณ์อื่น กรุณารีเฟรชแล้วลองใหม่",
     };
   }
 
@@ -340,12 +360,16 @@ export async function recordCashWithdrawalAction(
   });
 
   if (txErr) {
+    console.error("[recordCashWithdrawalAction:tx]", txErr);
     await supabase
       .from("cash_accounts")
       .update({ current_balance: wallet.current_balance })
       .eq("id", wallet.id)
       .eq("user_id", user.id);
-    return { ok: false, message: "ไม่สามารถบันทึกรายการถอนเงินได้" };
+    return {
+      ok: false,
+      message: formatSupabaseActionError(txErr, "ไม่สามารถบันทึกรายการถอนเงินได้"),
+    };
   }
 
   revalidateCashRoutes([wallet.portfolio_id]);
@@ -479,6 +503,7 @@ export async function recordInternalTransferAction(
   });
 
   if (txErr) {
+    console.error("[recordInternalTransferAction:tx]", txErr);
     await Promise.all([
       supabase
         .from("cash_accounts")
@@ -491,7 +516,10 @@ export async function recordInternalTransferAction(
         .eq("id", dest.id)
         .eq("user_id", user.id),
     ]);
-    return { ok: false, message: "ไม่สามารถบันทึกรายการโอนเงินภายในได้" };
+    return {
+      ok: false,
+      message: formatSupabaseActionError(txErr, "ไม่สามารถบันทึกรายการโอนเงินภายในได้"),
+    };
   }
 
   revalidateCashRoutes([source.portfolio_id, dest.portfolio_id]);
@@ -627,6 +655,7 @@ export async function recordFxExchangeAction(
   });
 
   if (txErr) {
+    console.error("[recordFxExchangeAction:tx]", txErr);
     await Promise.all([
       supabase
         .from("cash_accounts")
@@ -639,7 +668,10 @@ export async function recordFxExchangeAction(
         .eq("id", dest.id)
         .eq("user_id", user.id),
     ]);
-    return { ok: false, message: "ไม่สามารถบันทึกรายการแลกเงินได้" };
+    return {
+      ok: false,
+      message: formatSupabaseActionError(txErr, "ไม่สามารถบันทึกรายการแลกเงินได้"),
+    };
   }
 
   revalidateCashRoutes([source.portfolio_id, dest.portfolio_id]);

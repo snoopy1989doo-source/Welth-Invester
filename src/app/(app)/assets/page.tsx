@@ -4,11 +4,13 @@ import {
   buildMarketPriceMap,
   computeAssetPosition,
   evaluatePosition,
+  formatSupabaseActionError,
   resolveAssetMarketPrice,
   toNum,
   type PositionSummary,
 } from "@/lib/finance";
 import { AssetsClient } from "@/components/assets/AssetsClient";
+import { ErrorState } from "@/components/ui/StateViews";
 
 export default async function AssetsPage() {
   if (!isSupabaseConfigured()) {
@@ -40,7 +42,7 @@ export default async function AssetsPage() {
 
   const [
     { data: profile },
-    { data: assets },
+    { data: assets, error: assetsErr },
     { data: transactions },
     { data: manualValuations },
     { data: marketPrices },
@@ -63,6 +65,18 @@ export default async function AssetsPage() {
       .order("valuation_date", { ascending: false }),
     supabase.from("market_prices").select("*"),
   ]);
+
+  if (assetsErr) {
+    return (
+      <ErrorState
+        title="ไม่สามารถโหลดข้อมูลสินทรัพย์ได้"
+        description={formatSupabaseActionError(
+          assetsErr,
+          "เกิดข้อผิดพลาดในการเชื่อมต่อตาราง assets"
+        )}
+      />
+    );
+  }
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const priceMap = buildMarketPriceMap(marketPrices ?? []);

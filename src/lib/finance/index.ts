@@ -1,4 +1,9 @@
 export {
+  formatSupabaseActionError,
+  type PostgrestErrorLike,
+} from "./errors";
+
+export {
   MAX_DECIMAL_PLACES,
   toNum,
   roundTo,
