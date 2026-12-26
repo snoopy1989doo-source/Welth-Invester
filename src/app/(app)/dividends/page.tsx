@@ -1,5 +1,6 @@
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import { buildMarketPriceMap, computeWealthSummary } from "@/lib/finance";
 import { DividendsClient } from "@/components/dividends/DividendsClient";
 import type { CurrencyCode } from "@/types/database";
@@ -46,15 +47,26 @@ export default async function DividendsPage() {
         baseCurrency = profileRes.data.base_currency;
       }
 
-      const priceMap = buildMarketPriceMap(pricesRes.data ?? []);
-      if (priceMap["USDTHB=X"]?.price) {
-        usdToThb = priceMap["USDTHB=X"].price;
-      }
-
       portfolios = portfoliosRes.data ?? [];
       assets = assetsRes.data ?? [];
       const allTxs = txRes.data ?? [];
       dividends = allTxs.filter((t) => t.tx_type === "dividend");
+
+      const requestedSymbols = Array.from(
+        new Set([
+          ...assets
+            .filter((a) => !a.is_archived && a.asset_class !== "manual_asset")
+            .map((a) => a.symbol),
+          "USDTHB=X",
+          "GTA_BAR_BUY",
+          "GTA_ORNAMENT_BUY",
+        ])
+      );
+      const livePrices = await resolveLiveMarketPrices(requestedSymbols, pricesRes.data ?? []);
+      const priceMap = buildMarketPriceMap(livePrices);
+      if (priceMap["USDTHB=X"]?.price) {
+        usdToThb = priceMap["USDTHB=X"].price;
+      }
 
       const wealth = computeWealthSummary({
         portfolios,

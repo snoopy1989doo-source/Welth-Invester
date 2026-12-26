@@ -45,7 +45,7 @@ interface FinnhubProfileApiPayload {
 }
 
 const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 4500;
 
 export function isFinnhubConfigured(): boolean {
   try {

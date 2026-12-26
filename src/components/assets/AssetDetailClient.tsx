@@ -58,14 +58,21 @@ export function AssetDetailClient({
   const [valAmount, setValAmount] = useState("");
   const [valNotes, setValNotes] = useState("");
   const [fetchedHistory, setFetchedHistory] = useState<AssetPricePoint[]>(priceHistory);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(
+    asset.asset_class !== "manual_asset" && priceHistory.length === 0
+  );
 
   useEffect(() => {
     setFetchedHistory(priceHistory);
+    if (priceHistory.length > 0) {
+      setIsHistoryLoading(false);
+    }
   }, [priceHistory]);
 
   useEffect(() => {
     if (asset.asset_class === "manual_asset" || priceHistory.length > 0) return;
     let cancelled = false;
+    setIsHistoryLoading(true);
     const querySymbol =
       asset.asset_class === "gold_bar"
         ? "GC=F"
@@ -73,18 +80,25 @@ export function AssetDetailClient({
           ? "SI=F"
           : asset.symbol;
 
-    fetch(`/api/market/history?symbol=${encodeURIComponent(querySymbol)}&timeframe=1Y`)
+    fetch(`/api/market/history?symbol=${encodeURIComponent(querySymbol)}&timeframe=6M`, {
+      cache: "no-store",
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((json: { bars?: { date: string; close: number }[] } | null) => {
-        if (cancelled || !json?.bars?.length) return;
-        setFetchedHistory(
-          json.bars
-            .filter((b) => Number.isFinite(b.close) && b.close > 0)
-            .map((b) => ({ date: b.date, close: b.close }))
-        );
+        if (cancelled) return;
+        if (json?.bars?.length) {
+          setFetchedHistory(
+            json.bars
+              .filter((b) => Number.isFinite(b.close) && b.close > 0)
+              .map((b) => ({ date: b.date, close: b.close }))
+          );
+        }
       })
       .catch(() => {
         // Ignore network/offline fallback errors; chart shows clean empty state.
+      })
+      .finally(() => {
+        if (!cancelled) setIsHistoryLoading(false);
       });
 
     return () => {
@@ -272,18 +286,30 @@ export function AssetDetailClient({
 
       {/* Asset Price Chart + Buy/Sell/Dividend Markers + TradingView Tab */}
       {asset.asset_class !== "manual_asset" ? (
-        <AssetPriceChart
-          symbol={asset.symbol}
-          assetName={asset.name}
-          exchange={asset.exchange}
-          currency={asset.currency}
-          history={fetchedHistory}
-          markers={tradeMarkers}
-          averageCost={position.avgCostNative > 0 ? position.avgCostNative : null}
-          allowTradingViewWidget={
-            asset.asset_class === "us_stock" || asset.asset_class === "us_etf"
-          }
-        />
+        isHistoryLoading && fetchedHistory.length === 0 ? (
+          <section className="surface-card space-y-3 rounded-2xl p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-ink-primary">
+                กราฟราคา {asset.symbol}
+              </h3>
+              <span className="text-xs text-gold-soft">กำลังโหลดประวัติราคาย้อนหลัง...</span>
+            </div>
+            <div className="h-[340px] w-full animate-pulse rounded-xl border border-gold/15 bg-obsidian/60" />
+          </section>
+        ) : (
+          <AssetPriceChart
+            symbol={asset.symbol}
+            assetName={asset.name}
+            exchange={asset.exchange}
+            currency={asset.currency}
+            history={fetchedHistory}
+            markers={tradeMarkers}
+            averageCost={position.avgCostNative > 0 ? position.avgCostNative : null}
+            allowTradingViewWidget={
+              asset.asset_class === "us_stock" || asset.asset_class === "us_etf"
+            }
+          />
+        )
       ) : null}
 
       {/* Gold / Silver Buyback vs Making Charge Callout */}

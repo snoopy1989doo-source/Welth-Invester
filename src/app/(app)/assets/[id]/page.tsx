@@ -8,6 +8,7 @@ import {
   resolveAssetMarketPrice,
   toNum,
 } from "@/lib/finance";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import { AssetDetailClient } from "@/components/assets/AssetDetailClient";
 import { EmptyState } from "@/components/ui/StateViews";
 
@@ -79,7 +80,16 @@ export default async function AssetDetailPage({ params }: AssetDetailPageProps) 
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const timezone = profile?.timezone ?? "Asia/Bangkok";
-  const priceMap = buildMarketPriceMap(marketPrices ?? []);
+  const symbolsToResolve = new Set<string>(["USDTHB=X"]);
+  if (asset.price_provider !== "manual") symbolsToResolve.add(asset.symbol);
+  if (asset.asset_class === "gold_bar") symbolsToResolve.add("GTA_BAR_BUY");
+  if (asset.asset_class === "gold_ornament") symbolsToResolve.add("GTA_ORNAMENT_BUY");
+  if (asset.asset_class === "silver") symbolsToResolve.add("SI=F");
+  const liveMarketRows = await resolveLiveMarketPrices(
+    Array.from(symbolsToResolve),
+    marketPrices ?? []
+  );
+  const priceMap = buildMarketPriceMap(liveMarketRows);
   const usdToThb =
     priceMap["USDTHB=X"]?.price ??
     priceMap["USD/THB"]?.price ??

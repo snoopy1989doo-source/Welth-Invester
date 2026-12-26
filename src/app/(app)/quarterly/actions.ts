@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import {
   buildMarketPriceMap,
   computeWealthSummary,
@@ -84,7 +85,21 @@ export async function createQuarterlySnapshotAction(
 
   const baseCurrency: CurrencyCode = profileRes.data?.base_currency ?? "THB";
   const portfolios = portfoliosRes.data ?? [];
-  const priceMap = buildMarketPriceMap(pricesRes.data ?? []);
+  const assets = assetsRes.data ?? [];
+  const requestedSymbols = Array.from(
+    new Set([
+      ...assets
+        .filter((a) => !a.is_archived && a.asset_class !== "manual_asset")
+        .map((a) => a.symbol),
+      "USDTHB=X",
+      "^GSPC",
+      "^IXIC",
+      "GTA_BAR_BUY",
+      "GTA_ORNAMENT_BUY",
+    ])
+  );
+  const livePrices = await resolveLiveMarketPrices(requestedSymbols, pricesRes.data ?? []);
+  const priceMap = buildMarketPriceMap(livePrices);
   const usdToThb = priceMap["USDTHB=X"]?.price && priceMap["USDTHB=X"].price > 0
     ? priceMap["USDTHB=X"].price
     : 34.5;
@@ -92,7 +107,7 @@ export async function createQuarterlySnapshotAction(
   const wealth = computeWealthSummary({
     portfolios,
     cashAccounts: cashRes.data ?? [],
-    assets: assetsRes.data ?? [],
+    assets,
     transactions: txRes.data ?? [],
     manualValuations: valuationsRes.data ?? [],
     marketPrices: priceMap,

@@ -80,7 +80,54 @@ const YAHOO_ONLY_SYMBOLS = new Set([
 
 const GTA_SYMBOLS = new Set([GTA_BAR_BUY_SYMBOL, GTA_ORNAMENT_BUY_SYMBOL]);
 
-type MarketPriceRow = Database["public"]["Tables"]["market_prices"]["Row"];
+export type MarketPriceRow = Database["public"]["Tables"]["market_prices"]["Row"];
+
+const MEMORY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const DB_FRESH_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
+const memoryPriceCache = new Map<string, { row: MarketPriceRow; expiresAt: number }>();
+const inFlightPriceFetches = new Map<string, Promise<MarketPriceRow | null>>();
+let inFlightGtaFetch: Promise<Awaited<ReturnType<typeof fetchGtaGoldPrices>>> | null = null;
+
+function quoteDTOToRow(dto: MarketQuoteDTO): MarketPriceRow {
+  return {
+    id: `mem:${dto.symbol}:${dto.provider}`,
+    symbol: dto.symbol,
+    provider: dto.provider,
+    price: dto.price.toFixed(8),
+    previous_close: dto.previousClose !== null ? dto.previousClose.toFixed(8) : null,
+    currency: dto.currency,
+    as_of: dto.asOf,
+    fetched_at: dto.fetchedAt,
+    is_delayed: dto.isDelayed,
+    status: dto.status,
+    error_message: dto.errorMessage,
+  };
+}
+
+function setMemoryCachedRow(row: MarketPriceRow, ttlMs = MEMORY_CACHE_TTL_MS): void {
+  const sym = row.symbol.trim().toUpperCase();
+  memoryPriceCache.set(sym, {
+    row: { ...row, symbol: sym },
+    expiresAt: Date.now() + ttlMs,
+  });
+}
+
+function getMemoryCachedRow(symbol: string, now = Date.now()): MarketPriceRow | null {
+  const entry = memoryPriceCache.get(symbol.trim().toUpperCase());
+  if (!entry) return null;
+  if (entry.expiresAt <= now) return null;
+  return entry.row;
+}
+
+function getGtaGoldDeduplicated(): Promise<Awaited<ReturnType<typeof fetchGtaGoldPrices>>> {
+  if (!inFlightGtaFetch) {
+    inFlightGtaFetch = fetchGtaGoldPrices().finally(() => {
+      inFlightGtaFetch = null;
+    });
+  }
+  return inFlightGtaFetch;
+}
 
 export function createSupabaseAdminClient(): SupabaseClient<Database> | null {
   if (!isSupabaseConfigured()) return null;
@@ -335,7 +382,9 @@ export async function refreshMarketPrices(options: {
   const symbolsToFetch: string[] = [];
 
   for (const symbol of uniqueSymbols) {
-    const cached = cachedBySymbol.get(symbol);
+    const memCached = getMemoryCachedRow(symbol, now);
+    const dbCached = cachedBySymbol.get(symbol);
+    const cached = memCached ?? dbCached;
     if (cached) {
       const ageMs = now - new Date(cached.fetched_at).getTime();
       const withinTtl = !options.force && cached.status === "ok" && ageMs < ttlMs;
@@ -379,6 +428,7 @@ export async function refreshMarketPrices(options: {
           errorMessage: null,
         };
         resultQuotes[sym] = dto;
+        setMemoryCachedRow(quoteDTOToRow(dto));
         await upsertMarketPrice(admin, dto);
       } else if (cached) {
         resultQuotes[sym] = await markCachedRowStale(
@@ -425,6 +475,7 @@ export async function refreshMarketPrices(options: {
             errorMessage: null,
           };
           resultQuotes[symbol] = dto;
+          setMemoryCachedRow(quoteDTOToRow(dto));
           await upsertMarketPrice(admin, dto);
           return;
         }
@@ -448,6 +499,7 @@ export async function refreshMarketPrices(options: {
           errorMessage: null,
         };
         resultQuotes[symbol] = dto;
+        setMemoryCachedRow(quoteDTOToRow(dto));
         await upsertMarketPrice(admin, dto);
         return;
       }
@@ -489,6 +541,186 @@ export async function refreshMarketPrices(options: {
     providers,
     fetchedAt: nowIso,
   };
+}
+
+async function fetchLiveRowDeduplicated(
+  symbol: string,
+  admin: SupabaseClient<Database> | null,
+  previousRow?: MarketPriceRow
+): Promise<MarketPriceRow | null> {
+  const normalized = symbol.trim().toUpperCase();
+  const existingPromise = inFlightPriceFetches.get(normalized);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const fetchPromise = (async (): Promise<MarketPriceRow | null> => {
+    const nowIso = new Date().toISOString();
+
+    if (GTA_SYMBOLS.has(normalized)) {
+      const gta = await getGtaGoldDeduplicated();
+      const price = normalized === GTA_BAR_BUY_SYMBOL ? gta.barBuy : gta.ornamentBuy;
+      if (gta.ok && price !== null) {
+        const previousClose = previousRow ? Number(previousRow.price) : null;
+        const dto: MarketQuoteDTO = {
+          symbol: normalized,
+          provider: "gta_th",
+          price,
+          previousClose,
+          change: previousClose !== null ? price - previousClose : null,
+          changePercent:
+            previousClose !== null && previousClose > 0
+              ? ((price - previousClose) / previousClose) * 100
+              : null,
+          currency: "THB",
+          asOf: gta.asOf,
+          fetchedAt: nowIso,
+          isDelayed: false,
+          status: "ok",
+          errorMessage: null,
+        };
+        const row = quoteDTOToRow(dto);
+        setMemoryCachedRow(row);
+        void upsertMarketPrice(admin, dto);
+        return row;
+      }
+      return null;
+    }
+
+    const isYahooOnly =
+      YAHOO_ONLY_SYMBOLS.has(normalized) ||
+      normalized.startsWith("^") ||
+      normalized.includes("=") ||
+      normalized.endsWith(".BK");
+
+    if (!isYahooOnly && isFinnhubConfigured()) {
+      const fh = await fetchFinnhubQuote(normalized);
+      if (fh.quote) {
+        const dto: MarketQuoteDTO = {
+          symbol: normalized,
+          provider: "finnhub",
+          price: fh.quote.price,
+          previousClose: fh.quote.previousClose,
+          change: fh.quote.change,
+          changePercent: fh.quote.changePercent,
+          currency: "USD",
+          asOf: fh.quote.asOf,
+          fetchedAt: nowIso,
+          isDelayed: fh.quote.isDelayed,
+          status: "ok",
+          errorMessage: null,
+        };
+        const row = quoteDTOToRow(dto);
+        setMemoryCachedRow(row);
+        void upsertMarketPrice(admin, dto);
+        return row;
+      }
+    }
+
+    const yahoo = await fetchYahooQuote(normalized);
+    if (yahoo) {
+      const dto: MarketQuoteDTO = {
+        symbol: normalized,
+        provider: "yahoo",
+        price: yahoo.price,
+        previousClose: yahoo.previousClose,
+        change: yahoo.change,
+        changePercent: yahoo.changePercent,
+        currency: yahoo.currency,
+        asOf: yahoo.asOf,
+        fetchedAt: nowIso,
+        isDelayed: yahoo.isDelayed,
+        status: "ok",
+        errorMessage: null,
+      };
+      const row = quoteDTOToRow(dto);
+      setMemoryCachedRow(row);
+      void upsertMarketPrice(admin, dto);
+      return row;
+    }
+
+    return null;
+  })().finally(() => {
+    inFlightPriceFetches.delete(normalized);
+  });
+
+  inFlightPriceFetches.set(normalized, fetchPromise);
+  return fetchPromise;
+}
+
+/**
+ * Server Component helper: resolves live market prices for `symbols` (always including `USDTHB=X`).
+ * Uses 5-minute in-memory TTL cache + fresh DB rows (<15 min) + in-flight request deduplication.
+ * Works cleanly even when `SUPABASE_SERVICE_ROLE_KEY` is not set (never falls back to cost_fallback
+ * when upstream providers are reachable).
+ */
+export async function resolveLiveMarketPrices(
+  symbols: string[],
+  dbRows: MarketPriceRow[] = []
+): Promise<MarketPriceRow[]> {
+  const uniqueSymbols = Array.from(
+    new Set(["USDTHB=X", ...symbols.map((s) => s.trim().toUpperCase()).filter(Boolean)])
+  );
+
+  const now = Date.now();
+  const dbBySymbol = pickBestCachedRow(dbRows);
+  const resolved = new Map<string, MarketPriceRow>();
+
+  // Preserve any extra rows from dbRows that weren't explicitly requested
+  for (const [sym, row] of dbBySymbol.entries()) {
+    resolved.set(sym, row);
+  }
+
+  const symbolsToFetch: string[] = [];
+
+  for (const symbol of uniqueSymbols) {
+    // 1. Check 5-minute server-side in-memory cache first (<1ms)
+    const memRow = getMemoryCachedRow(symbol, now);
+    if (memRow && memRow.status === "ok") {
+      resolved.set(symbol, memRow);
+      continue;
+    }
+
+    // 2. Check DB cache if fresh within 15 minutes
+    const dbRow = dbBySymbol.get(symbol);
+    if (
+      dbRow &&
+      dbRow.status === "ok" &&
+      now - new Date(dbRow.fetched_at).getTime() < DB_FRESH_TTL_MS
+    ) {
+      setMemoryCachedRow(dbRow);
+      resolved.set(symbol, dbRow);
+      continue;
+    }
+
+    symbolsToFetch.push(symbol);
+  }
+
+  if (symbolsToFetch.length > 0) {
+    const admin = createSupabaseAdminClient();
+    const settled = await Promise.allSettled(
+      symbolsToFetch.map((symbol) =>
+        fetchLiveRowDeduplicated(symbol, admin, dbBySymbol.get(symbol))
+      )
+    );
+
+    settled.forEach((result, idx) => {
+      const symbol = symbolsToFetch[idx];
+      if (result.status === "fulfilled" && result.value) {
+        resolved.set(symbol, result.value);
+      } else {
+        // Preserve any stale memory/DB row rather than dropping last known price
+        const staleMem = memoryPriceCache.get(symbol)?.row;
+        const staleDb = dbBySymbol.get(symbol);
+        const fallback = staleMem ?? staleDb;
+        if (fallback) {
+          resolved.set(symbol, { ...fallback, status: "stale" });
+        }
+      }
+    });
+  }
+
+  return Array.from(resolved.values());
 }
 
 export async function getMarketHistory(

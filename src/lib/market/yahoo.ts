@@ -70,7 +70,7 @@ const YAHOO_HOSTS = [
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const REQUEST_TIMEOUT_MS = 10000;
+const REQUEST_TIMEOUT_MS = 4500;
 
 function inferCurrency(symbol: string, rawCurrency?: string): CurrencyCode {
   const upperSymbol = symbol.trim().toUpperCase();

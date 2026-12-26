@@ -1,5 +1,13 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.2.0 (2026-12-26) — แก้ราคา cost_fallback ตรงตลาดจริง, แคชเร็วขึ้น, ปุ่มสลับ THB/USD หน้า Dashboard และปรับข้อความ UI
+
+- **แก้ราคาตลาดขึ้น `cost_fallback` บน Server Components:** เพิ่ม `resolveLiveMarketPrices` พร้อม In-memory TTL Cache (5 นาที), In-flight Request Deduplication และ Timeout `4.5s` ใน `src/lib/market/price-service.ts` เชื่อมเข้าทุกหน้าหลัก (`/`, `/portfolios`, `/portfolios/[id]`, `/assets`, `/assets/[id]`, `/dividends`, `/quarterly`) ให้ดึงราคาตลาดจริงและ FX `USDTHB=X` ทันทีแม้ไม่ได้ตั้ง `SUPABASE_SERVICE_ROLE_KEY` พร้อมเสิร์ฟจากแคชใน `<5ms`
+- **ปุ่มสลับสกุลเงินแสดงผล `THB / USD` หน้า Dashboard:** เพิ่มตัวเลือก `THB (฿) | USD ($)` ใน `DashboardClient.tsx` (จำค่าใน `localStorage` แบบ hydration-safe และ memoize ด้วย `useMemo`) สลับการแสดงผล KPI, กำไรขาดทุน, พอร์ต และกราฟทั้งหมดได้ทันที
+- **โหลดกราฟราคาย้อนหลังอัตโนมัติใน `/assets/[id]`:** เมื่อยังไม่มีประวัติราคาในฐานข้อมูล ระบบจะเรียก `/api/market/history` อัตโนมัติพร้อมสถานะกำลังโหลดเพื่อให้กราฟ TradingView แสดงผลทันที
+- **ปรับข้อความ UI ให้กระชับ:** นำข้อความคำอธิบายที่ไม่จำเป็นออกในหน้าสินทรัพย์และ Modal เพิ่มสินทรัพย์เข้าพอร์ต (คงความแม่นยำทศนิยม 8 ตำแหน่งไว้ครบถ้วน)
+- **ตรวจสอบ QA ผ่านครบ:** `npm run typecheck`, `npm run build` และทดสอบดึงราคาสด + แคชผ่านครบถ้วน
+
 ## v1.1.1 (2026-12-26) — ดึงอัตราแลกเปลี่ยน USD/THB อัตโนมัติจาก API เป็นหลักในทุกฟอร์ม
 
 - **ดึงเรต USD/THB อัตโนมัติจาก API เป็นหลัก:** เพิ่ม Hook `src/lib/finance/useLiveFxRate.ts` และเชื่อมต่อในฟอร์มเพิ่มสินทรัพย์เข้าพอร์ต (`/portfolios/[id]`), ฟอร์มแลกเงิน (`/cash`) และฟอร์มธุรกรรม USD (`/transactions`) ให้ดึงเรต `USDTHB=X` ล่าสุดจาก `/api/market/prices` อัตโนมัติแทนค่าคงที่ `35.0000` พร้อมปุ่มรีเฟรชและปุ่มสลับกลับไปใช้เรต API เมื่อผู้ใช้แก้ไขเรตแบบ Manual

@@ -1,5 +1,6 @@
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import {
   DashboardClient,
   type DashboardInitialData,
@@ -94,7 +95,25 @@ export default async function DashboardPage() {
       initialData.assets = assetsRes.data ?? [];
       initialData.transactions = txRes.data ?? [];
       initialData.manualValuations = valuationsRes.data ?? [];
-      initialData.marketPrices = pricesRes.data ?? [];
+
+      const assetSymbols = initialData.assets
+        .filter((a) => !a.is_archived && a.asset_class !== "manual_asset")
+        .map((a) => a.symbol);
+      const requestedSymbols = Array.from(
+        new Set([
+          ...assetSymbols,
+          "USDTHB=X",
+          "^GSPC",
+          "^IXIC",
+          "GTA_BAR_BUY",
+          "GTA_ORNAMENT_BUY",
+        ])
+      );
+
+      initialData.marketPrices = await resolveLiveMarketPrices(
+        requestedSymbols,
+        pricesRes.data ?? []
+      );
     }
   }
 

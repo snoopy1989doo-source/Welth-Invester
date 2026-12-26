@@ -130,7 +130,29 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
   });
 
   const [includeHiddenOptions, setIncludeHiddenOptions] = useState(false);
+  const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>(profile.base_currency);
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("6M");
+
+  // Hydration-safe restore of user's preferred Dashboard display currency
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("wealth_investor_display_currency");
+      if (saved === "THB" || saved === "USD") {
+        setDisplayCurrency(saved);
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments
+    }
+  }, []);
+
+  const handleCurrencyToggle = useCallback((next: CurrencyCode) => {
+    setDisplayCurrency(next);
+    try {
+      window.localStorage.setItem("wealth_investor_display_currency", next);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
   const [sp500History, setSp500History] = useState<BenchmarkSeriesPoint[]>([]);
   const [nasdaqHistory, setNasdaqHistory] = useState<BenchmarkSeriesPoint[]>([]);
   const [loadingBenchmarks, setLoadingBenchmarks] = useState(false);
@@ -307,7 +329,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
     [portfolios]
   );
 
-  // Core Wealth Summary from @/lib/finance
+  // Core Wealth Summary from @/lib/finance (memoized on displayCurrency for instant THB/USD toggle)
   const wealth = useMemo(
     () =>
       computeWealthSummary({
@@ -317,7 +339,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         transactions,
         manualValuations,
         marketPrices: priceMap,
-        baseCurrency: profile.base_currency,
+        baseCurrency: displayCurrency,
         usdToThb,
         respectDashboardToggle: !includeHiddenOptions,
       }),
@@ -328,11 +350,32 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       transactions,
       manualValuations,
       priceMap,
-      profile.base_currency,
+      displayCurrency,
       usdToThb,
       includeHiddenOptions,
     ]
   );
+
+  // Convert stored annual goals (saved in profile.base_currency) to displayCurrency if toggled
+  const displayAnnualInvestmentGoal = useMemo(() => {
+    if (profile.annual_investment_goal === null) return null;
+    return convertCurrency(
+      profile.annual_investment_goal,
+      profile.base_currency,
+      displayCurrency,
+      usdToThb
+    );
+  }, [profile.annual_investment_goal, profile.base_currency, displayCurrency, usdToThb]);
+
+  const displayAnnualWealthGoal = useMemo(() => {
+    if (profile.annual_wealth_goal === null) return null;
+    return convertCurrency(
+      profile.annual_wealth_goal,
+      profile.base_currency,
+      displayCurrency,
+      usdToThb
+    );
+  }, [profile.annual_wealth_goal, profile.base_currency, displayCurrency, usdToThb]);
 
   const includedPortfolioIds = useMemo(
     () => new Set(wealth.portfolios.map((p) => p.portfolioId)),
@@ -358,11 +401,11 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
 
     for (const tx of sortedTxs) {
       const fx =
-        tx.currency === profile.base_currency
+        tx.currency === displayCurrency
           ? 1
-          : toNum(tx.fx_rate_to_base, 0) > 0
+          : displayCurrency === profile.base_currency && toNum(tx.fx_rate_to_base, 0) > 0
             ? toNum(tx.fx_rate_to_base, 0)
-            : tx.currency === "USD" && profile.base_currency === "THB"
+            : tx.currency === "USD" && displayCurrency === "THB"
               ? usdToThb
               : 1 / usdToThb;
 
@@ -419,7 +462,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       netInvested: pt.netInvested,
       twrPercent: twrSeries[idx]?.cumulativeTwrPercent ?? 0,
     }));
-  }, [activeTransactions, wealth.totalAssetsValue, wealth.netInvestedCapital, profile.base_currency, usdToThb]);
+  }, [activeTransactions, wealth.totalAssetsValue, wealth.netInvestedCapital, profile.base_currency, displayCurrency, usdToThb]);
 
   // Monthly Investment vs Profit bar series
   const monthlySeries = useMemo<MonthlyMetricPoint[]>(() => {
@@ -429,11 +472,11 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       const monthKey = tx.trade_date.slice(0, 7);
       const entry = map.get(monthKey) ?? { netInvested: 0, profitLoss: 0, dividends: 0 };
       const fx =
-        tx.currency === profile.base_currency
+        tx.currency === displayCurrency
           ? 1
-          : toNum(tx.fx_rate_to_base, 0) > 0
+          : displayCurrency === profile.base_currency && toNum(tx.fx_rate_to_base, 0) > 0
             ? toNum(tx.fx_rate_to_base, 0)
-            : tx.currency === "USD" && profile.base_currency === "THB"
+            : tx.currency === "USD" && displayCurrency === "THB"
               ? usdToThb
               : 1 / usdToThb;
 
@@ -466,7 +509,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         profitLoss: val.profitLoss,
         dividends: val.dividends,
       }));
-  }, [activeTransactions, profile.base_currency, usdToThb, wealth.unrealizedPlBase, wealth.realizedPlBase, wealth.totalProfitBase]);
+  }, [activeTransactions, profile.base_currency, displayCurrency, usdToThb, wealth.unrealizedPlBase, wealth.realizedPlBase, wealth.totalProfitBase]);
 
   // YTD Net Invested for GoalProgressCard
   const ytdNetInvested = useMemo(() => {
@@ -477,14 +520,14 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       const amt = convertCurrency(
         toNum(tx.net_amount, toNum(tx.gross_amount, 0)),
         tx.currency,
-        profile.base_currency,
+        displayCurrency,
         usdToThb
       );
       if (tx.tx_type === "deposit") sum += amt;
       if (tx.tx_type === "withdrawal") sum -= amt;
     }
     return Math.max(0, sum);
-  }, [activeTransactions, profile.base_currency, usdToThb]);
+  }, [activeTransactions, displayCurrency, usdToThb]);
 
   // Allocation Donut slices by Asset Class + Cash
   const allocationSlices = useMemo<AllocationSlice[]>(() => {
@@ -644,6 +687,38 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* THB / USD Display Currency Segmented Toggle */}
+          <div
+            role="group"
+            aria-label="เลือกสกุลเงินแสดงผลบน Dashboard"
+            className="inline-flex rounded-xl border border-gold/25 bg-obsidian/85 p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              onClick={() => handleCurrencyToggle("THB")}
+              aria-pressed={displayCurrency === "THB"}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                displayCurrency === "THB"
+                  ? "bg-gradient-to-r from-gold to-gold-soft text-obsidian shadow-xs"
+                  : "text-ink-secondary hover:text-ink-primary"
+              }`}
+            >
+              THB (฿)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCurrencyToggle("USD")}
+              aria-pressed={displayCurrency === "USD"}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                displayCurrency === "USD"
+                  ? "bg-gradient-to-r from-gold to-gold-soft text-obsidian shadow-xs"
+                  : "text-ink-secondary hover:text-ink-primary"
+              }`}
+            >
+              USD ($)
+            </button>
+          </div>
+
           {hiddenOptionsPortfolios.length > 0 ? (
             <button
               type="button"
@@ -685,13 +760,18 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         <div className="surface-card relative overflow-hidden rounded-2xl p-5">
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-prussian/35 via-transparent to-gold/10" />
           <div className="relative">
-            <p className="text-xs font-medium text-gold-soft">มูลค่าสินทรัพย์รวม (Total Assets)</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-gold-soft">มูลค่าสินทรัพย์รวม (Total Assets)</p>
+              <span className="rounded-md border border-gold/25 bg-obsidian/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold-soft">
+                {displayCurrency}
+              </span>
+            </div>
             <p className="mt-2 text-2xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-3xl">
-              {formatCurrency(wealth.totalAssetsValue, profile.base_currency)}
+              {formatCurrency(wealth.totalAssetsValue, displayCurrency)}
             </p>
             <p className="mt-2 text-xs text-ink-secondary tabular-nums">
-              ลงทุน {formatCurrency(wealth.holdingsValueBase + wealth.manualValuationBase, profile.base_currency)} • เงินสด{" "}
-              {formatCurrency(wealth.cashValueBase, profile.base_currency)}
+              ลงทุน {formatCurrency(wealth.holdingsValueBase + wealth.manualValuationBase, displayCurrency)} • เงินสด{" "}
+              {formatCurrency(wealth.cashValueBase, displayCurrency)}
             </p>
           </div>
         </div>
@@ -700,11 +780,11 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         <div className="surface-card rounded-2xl p-5">
           <p className="text-xs font-medium text-ink-secondary">เงินลงทุนสุทธิ (Net Invested)</p>
           <p className="mt-2 text-2xl font-bold tracking-tight text-ink-primary tabular-nums">
-            {formatCurrency(wealth.netInvestedCapital, profile.base_currency)}
+            {formatCurrency(wealth.netInvestedCapital, displayCurrency)}
           </p>
           <p className="mt-2 text-xs text-ink-muted tabular-nums">
-            ฝากรวม {formatCurrency(wealth.totalDepositsBase, profile.base_currency)} • ถอน{" "}
-            {formatCurrency(wealth.totalWithdrawalsBase, profile.base_currency)}
+            ฝากรวม {formatCurrency(wealth.totalDepositsBase, displayCurrency)} • ถอน{" "}
+            {formatCurrency(wealth.totalWithdrawalsBase, displayCurrency)}
           </p>
         </div>
 
@@ -721,7 +801,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
           </div>
           <p className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${totalPlSign.textClass}`}>
             {totalPlSign.symbol}{" "}
-            {formatCurrency(Math.abs(wealth.totalProfitBase), profile.base_currency)}
+            {formatCurrency(Math.abs(wealth.totalProfitBase), displayCurrency)}
           </p>
           <p className="mt-2 text-xs text-ink-muted">
             ไม่นับเงินฝาก/ถอน และไม่นับปันผลซ้ำ
@@ -736,10 +816,10 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
           </div>
           <p className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${todayPlSign.textClass}`}>
             {todayPlSign.symbol}{" "}
-            {formatCurrency(Math.abs(wealth.todayPlBase), profile.base_currency)}
+            {formatCurrency(Math.abs(wealth.todayPlBase), displayCurrency)}
           </p>
           <p className="mt-2 text-xs text-ink-secondary tabular-nums">
-            เงินไว้ช้อน: {formatCurrency(wealth.cash.dipReserveBase, profile.base_currency)}
+            เงินไว้ช้อน: {formatCurrency(wealth.cash.dipReserveBase, displayCurrency)}
           </p>
         </div>
       </div>
@@ -760,7 +840,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
             >
               <p className="text-[11px] font-medium text-ink-secondary">{item.label}</p>
               <p className={`mt-1 text-base font-semibold tabular-nums ${ind.textClass}`}>
-                {ind.symbol} {formatCurrency(Math.abs(item.value), profile.base_currency)}
+                {ind.symbol} {formatCurrency(Math.abs(item.value), displayCurrency)}
               </p>
             </div>
           );
@@ -778,7 +858,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
             <p className="text-xs text-ink-secondary tabular-nums">
               THB: {formatCurrency(wealth.cash.totalThb, "THB")} • USD:{" "}
               {formatCurrency(wealth.cash.totalUsd, "USD")} • เงินไว้ช้อน:{" "}
-              {formatCurrency(wealth.cash.dipReserveBase, profile.base_currency)}
+              {formatCurrency(wealth.cash.dipReserveBase, displayCurrency)}
             </p>
           </div>
         </div>
@@ -796,7 +876,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         points={portfolioChartPoints}
         sp500History={sp500History}
         nasdaqHistory={nasdaqHistory}
-        currency={profile.base_currency}
+        currency={displayCurrency}
         timeframe={timeframe}
         onTimeframeChange={setTimeframe}
         loadingBenchmarks={loadingBenchmarks}
@@ -804,18 +884,18 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
 
       {/* Secondary Charts: Monthly Investment/PL + Allocation Donut */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <MonthlyBarChart data={monthlySeries} currency={profile.base_currency} />
-        <AllocationDonut slices={allocationSlices} currency={profile.base_currency} />
+        <MonthlyBarChart data={monthlySeries} currency={displayCurrency} />
+        <AllocationDonut slices={allocationSlices} currency={displayCurrency} />
       </div>
 
       {/* Collapsible Annual Goal Progress Card */}
       {profile.show_goal_card ? (
         <GoalProgressCard
-          baseCurrency={profile.base_currency}
+          baseCurrency={displayCurrency}
           ytdNetInvested={ytdNetInvested}
           totalAssetsValue={wealth.totalAssetsValue}
-          annualInvestmentGoal={profile.annual_investment_goal}
-          annualWealthGoal={profile.annual_wealth_goal}
+          annualInvestmentGoal={displayAnnualInvestmentGoal}
+          annualWealthGoal={displayAnnualWealthGoal}
           defaultOpen={true}
         />
       ) : null}
@@ -867,7 +947,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                           +▲ {formatPercent(Math.abs(pos.unrealizedPlPercent ?? 0))}
                         </p>
                         <p className="text-[11px] text-ink-secondary">
-                          {formatCurrency(pos.marketValueBase, profile.base_currency)}
+                          {formatCurrency(pos.marketValueBase, displayCurrency)}
                         </p>
                       </div>
                     </Link>
@@ -899,7 +979,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                           -▼ {formatPercent(Math.abs(pos.unrealizedPlPercent ?? 0))}
                         </p>
                         <p className="text-[11px] text-ink-secondary">
-                          {formatCurrency(pos.marketValueBase, profile.base_currency)}
+                          {formatCurrency(pos.marketValueBase, displayCurrency)}
                         </p>
                       </div>
                     </Link>
@@ -918,7 +998,7 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
               <div>
                 <h3 className="text-base font-semibold text-ink-primary">ปันผลล่าสุด &amp; พอร์ตทั้งหมด</h3>
                 <p className="text-xs text-ink-secondary">
-                  ปันผลสุทธิสะสม {formatCurrency(wealth.netDividendsBase, profile.base_currency)}
+                  ปันผลสุทธิสะสม {formatCurrency(wealth.netDividendsBase, displayCurrency)}
                 </p>
               </div>
             </div>
@@ -976,10 +1056,10 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                     </div>
                     <div className="text-right tabular-nums">
                       <p className="font-semibold text-ink-primary">
-                        {formatCurrency(p.totalAssetsValue, profile.base_currency)}
+                        {formatCurrency(p.totalAssetsValue, displayCurrency)}
                       </p>
                       <p className={`text-[11px] ${ind.textClass}`}>
-                        {ind.symbol} {formatCurrency(Math.abs(p.totalProfitBase), profile.base_currency)}
+                        {ind.symbol} {formatCurrency(Math.abs(p.totalProfitBase), displayCurrency)}
                       </p>
                     </div>
                   </Link>
@@ -1070,11 +1150,13 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
       {/* Forecast Panel (Clearly separated as Projection) */}
       <ForecastPanel
         currentTotalValue={wealth.totalAssetsValue}
-        baseCurrency={profile.base_currency}
+        baseCurrency={displayCurrency}
         defaultMonthlyContribution={
-          profile.annual_investment_goal
-            ? Math.round(profile.annual_investment_goal / 12)
-            : 10000
+          displayAnnualInvestmentGoal
+            ? Math.round(displayAnnualInvestmentGoal / 12)
+            : displayCurrency === "USD"
+              ? 300
+              : 10000
         }
       />
     </div>

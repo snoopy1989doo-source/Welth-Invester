@@ -6,6 +6,7 @@ import {
   computePortfolioSummary,
   toNum,
 } from "@/lib/finance";
+import { resolveLiveMarketPrices } from "@/lib/market/price-service";
 import { PortfolioDetailClient } from "@/components/portfolios/PortfolioDetailClient";
 import { EmptyState } from "@/components/ui/StateViews";
 
@@ -84,7 +85,18 @@ export default async function PortfolioDetailPage({ params }: PortfolioDetailPag
 
   const baseCurrency = profile?.base_currency ?? "THB";
   const timezone = profile?.timezone ?? "Asia/Bangkok";
-  const priceMap = buildMarketPriceMap(marketPrices ?? []);
+  const symbolsToResolve = new Set<string>(["USDTHB=X"]);
+  for (const a of assets ?? []) {
+    if (a.price_provider !== "manual") symbolsToResolve.add(a.symbol);
+    if (a.asset_class === "gold_bar") symbolsToResolve.add("GTA_BAR_BUY");
+    if (a.asset_class === "gold_ornament") symbolsToResolve.add("GTA_ORNAMENT_BUY");
+    if (a.asset_class === "silver") symbolsToResolve.add("SI=F");
+  }
+  const liveMarketRows = await resolveLiveMarketPrices(
+    Array.from(symbolsToResolve),
+    marketPrices ?? []
+  );
+  const priceMap = buildMarketPriceMap(liveMarketRows);
   const usdToThb =
     priceMap["USDTHB=X"]?.price ??
     priceMap["USD/THB"]?.price ??

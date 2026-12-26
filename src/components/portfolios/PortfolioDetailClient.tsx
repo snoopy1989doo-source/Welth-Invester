@@ -476,7 +476,7 @@ export function PortfolioDetailClient({
               สินทรัพย์ที่ถือครอง ({summary.positions.length})
             </h2>
             <p className="text-xs text-ink-muted">
-              แสดงจำนวนเศษหุ้น 8 ตำแหน่ง, ราคาปัจจุบัน + 1D%, ต้นทุนเฉลี่ย/รวม, มูลค่าตลาด ({baseCurrency}) และกำไร/ขาดทุน
+              แสดงจำนวนคงเหลือ, ราคาปัจจุบัน + 1D%, ต้นทุนเฉลี่ย/รวม, มูลค่าตลาด ({baseCurrency}) และกำไร/ขาดทุน
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -769,9 +769,6 @@ export function PortfolioDetailClient({
                 <h2 className="text-lg font-semibold text-ink-primary">
                   เพิ่มสินทรัพย์เข้าพอร์ต {portfolio.name}
                 </h2>
-                <p className="text-xs text-ink-secondary">
-                  ยกยอดหุ้น/สินทรัพย์ที่มีอยู่แล้ว (เช่น จาก Dime!) หรือซื้อใหม่จากกระเป๋าเงินสดในขั้นตอนเดียว
-                </p>
               </div>
               <button
                 type="button"
@@ -851,7 +848,7 @@ export function PortfolioDetailClient({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-ink-primary">
-                    จำนวนคงเหลือ (8 ทศนิยม) <span className="text-crimson-loss">*</span>
+                    จำนวนคงเหลือ <span className="text-crimson-loss">*</span>
                   </label>
                   <input
                     type="number"

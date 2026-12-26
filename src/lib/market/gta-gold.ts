@@ -30,7 +30,7 @@ interface ChnwtGoldApiResponse {
   };
 }
 
-const REQUEST_TIMEOUT_MS = 7000;
+const REQUEST_TIMEOUT_MS = 4500;
 
 function parseThaiNumber(value: string | number | undefined | null): number | null {
   if (typeof value === "number") {
