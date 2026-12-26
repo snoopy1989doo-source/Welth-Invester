@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 
 interface EmptyStateProps {
   title: string;
@@ -10,9 +10,19 @@ interface EmptyStateProps {
 
 export function EmptyState({ title, description, badge, action }: EmptyStateProps) {
   return (
-    <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-gold/20 bg-prussian/35 text-gold">
-        <Inbox className="h-6 w-6" />
+    <div className="surface-card relative overflow-hidden rounded-2xl px-6 py-10 text-center sm:py-12">
+      <div className="mx-auto mb-5 w-full max-w-xs overflow-hidden rounded-2xl border border-gold/20 bg-obsidian shadow-lg">
+        <div className="relative aspect-16/9 w-full">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/empty-vault.jpg"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            className="h-full w-full object-cover opacity-90"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-surface via-transparent to-transparent" />
+        </div>
       </div>
       {badge ? (
         <span className="mb-2 inline-flex rounded-full border border-gold/25 bg-gold/10 px-2.5 py-0.5 text-[11px] font-medium text-gold-soft">
@@ -20,7 +30,9 @@ export function EmptyState({ title, description, badge, action }: EmptyStateProp
         </span>
       ) : null}
       <h2 className="text-base font-semibold text-ink-primary">{title}</h2>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-ink-secondary">{description}</p>
+      <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-ink-secondary">
+        {description}
+      </p>
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );

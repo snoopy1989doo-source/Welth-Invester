@@ -25,7 +25,12 @@ const optionalAvatarUrl = z
   .refine(
     (val) => {
       if (!val || val === "") return true;
-      return val.startsWith("data:image/") || val.startsWith("https://");
+      return (
+        val.startsWith("data:image/") ||
+        val.startsWith("https://") ||
+        val.startsWith("/images/avatars/") ||
+        val === "/images/app-icon-192.png"
+      );
     },
     { message: "รูปแบบรูปโปรไฟล์ไม่ถูกต้อง" }
   )

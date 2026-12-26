@@ -22,6 +22,7 @@ import {
   type PositionSummary,
 } from "@/lib/finance";
 import { AssetLogo } from "@/components/ui/AssetLogo";
+import { PortfolioIconDisplay } from "@/components/ui/PortfolioIconPicker";
 import type { CurrencyCode } from "@/types/database";
 
 export interface DashboardCarouselProps {
@@ -305,9 +306,11 @@ export function DashboardCarousel({
                         className="flex items-center justify-between gap-3 rounded-xl border border-gold/15 bg-obsidian/70 px-3.5 py-3 transition-colors hover:border-gold/40"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gold/20 bg-slate-surface text-base">
-                            {icon ? icon : <Layers className="h-4 w-4 text-gold" />}
-                          </span>
+                          <PortfolioIconDisplay
+                            icon={icon}
+                            fallback={<Layers className="h-4 w-4 text-gold" />}
+                            size="md"
+                          />
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-ink-primary">
                               {p.name}

@@ -1,5 +1,10 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.5.0 (2026-12-26) — ชุดภาพลักษณ์ Dark Luxury ครบชุด (Empty State, ไอคอนพอร์ต 3D และ Avatar สำเร็จรูป)
+- เพิ่มภาพประกอบหน้า Empty State สไตล์ Dark Luxury (`public/images/empty-vault.jpg`) แสดงในหน้าข้อมูลว่างทุกหน้าผ่าน `StateViews.tsx`
+- เพิ่มชุดไอคอนพอร์ต Custom Luxury 3D โทนทอง-มรกต 4 แบบ (โล่ทอง, ต้นไม้ปันผล, จรวดทอง, ทองคำแท่ง) ใน `PortfolioIconPicker` พร้อมคอมโพเนนต์ `PortfolioIconDisplay` ใช้ได้ทั้งหน้าพอร์ตและ Dashboard คู่กับอีโมจิเดิม
+- เพิ่มชุด Avatar สำเร็จรูปสไตล์ Old Money (สิงโตทอง, นกฮูกทอง, Wealth Crest) ให้เลือกใช้งานในหน้า `/settings` คู่กับการอัปโหลดจากแกลลอรี่
+
 ## v1.4.1 (2026-12-26) — อัปเกรดภาพลักษณ์ Dark Luxury (พื้นผิวสีน้ำมัน Impasto และไอคอนแอป PWA)
 - นำภาพวาดสีน้ำมันโทนน้ำเงินเข้ม-ทองจาก `Asset/Tone/360275_0.jpg` มาจัดทำเป็นพื้นหลังโปร่งแสงหน้าเข้าสู่ระบบ (`/login`) เพื่อประหยัดโทเค็น
 - สร้างภาพพื้นผิวสีน้ำมันนามธรรม (`public/images/hero-impasto.jpg`) ด้วย Nano Banana สำหรับพื้นหลัง Dashboard Carousel พร้อมเลเยอร์ gradient ให้ตัวเลขคมชัด

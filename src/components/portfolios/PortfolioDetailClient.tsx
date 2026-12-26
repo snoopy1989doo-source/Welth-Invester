@@ -28,6 +28,7 @@ import {
 } from "@/lib/finance";
 import { DatePicker, getTodayIsoInTimezone } from "@/components/ui/DatePicker";
 import { AssetLogo } from "@/components/ui/AssetLogo";
+import { PortfolioIconDisplay } from "@/components/ui/PortfolioIconPicker";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useLiveFxRate } from "@/lib/finance/useLiveFxRate";
 import {
@@ -318,14 +319,7 @@ export function PortfolioDetailClient({
             กลับไปหน้าพอร์ตทั้งหมด
           </Link>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-            {portfolio.icon ? (
-              <span
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-lg"
-                aria-hidden="true"
-              >
-                {portfolio.icon}
-              </span>
-            ) : null}
+            {portfolio.icon ? <PortfolioIconDisplay icon={portfolio.icon} size="md" /> : null}
             <h1 className="text-xl font-semibold text-ink-primary sm:text-2xl">
               {portfolio.name}
             </h1>

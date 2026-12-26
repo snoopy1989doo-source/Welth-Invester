@@ -380,6 +380,44 @@ export function SettingsForm({
                 </button>
               ) : null}
             </div>
+
+            {/* Preset Old Money Luxury Avatars */}
+            <div className="pt-1.5">
+              <p className="mb-1.5 text-[11px] font-medium text-ink-muted">
+                หรือเลือก Avatar สำเร็จรูปสไตล์ Old Money:
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { src: "/images/avatars/lion.png", label: "สิงโตทอง" },
+                  { src: "/images/avatars/owl.png", label: "นกฮูกทอง" },
+                  { src: "/images/app-icon-192.png", label: "Wealth Crest" },
+                ].map((preset) => {
+                  const selected = avatarUrl === preset.src;
+                  return (
+                    <button
+                      key={preset.src}
+                      type="button"
+                      onClick={() => setAvatarUrl(preset.src)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-xs transition-colors ${
+                        selected
+                          ? "border-gold bg-gold/20 text-gold-soft ring-1 ring-gold/50"
+                          : "border-gold/15 bg-slate-surface/80 text-ink-secondary hover:border-gold/40 hover:text-ink-primary"
+                      }`}
+                    >
+                      <span className="h-6 w-6 overflow-hidden rounded-lg border border-gold/25">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={preset.src}
+                          alt={preset.label}
+                          className="h-full w-full object-cover"
+                        />
+                      </span>
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 

@@ -15,7 +15,7 @@ import type { AssetClass, PriceProvider } from "@/types/database";
 
 const createPortfolioSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
-  icon: z.string().trim().max(16).optional().nullable(),
+  icon: z.string().trim().max(120).optional().nullable(),
   portfolio_type: z.enum([
     "investment",
     "gold_precious",
@@ -32,7 +32,7 @@ const createPortfolioSchema = z.object({
 const updatePortfolioSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1, "กรุณาระบุชื่อพอร์ต").max(80, "ชื่อพอร์ตยาวเกินไป"),
-  icon: z.string().trim().max(16).optional().nullable(),
+  icon: z.string().trim().max(120).optional().nullable(),
   portfolio_type: z.enum([
     "investment",
     "gold_precious",

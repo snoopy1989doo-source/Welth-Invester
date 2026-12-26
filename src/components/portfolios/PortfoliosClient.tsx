@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/ui/StateViews";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   getRandomPortfolioIcon,
+  PortfolioIconDisplay,
   PortfolioIconPicker,
 } from "@/components/ui/PortfolioIconPicker";
 import { createPortfolioAction, updatePortfolioAction } from "@/app/(app)/portfolios/actions";
@@ -276,15 +277,11 @@ export function PortfoliosClient({
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gold/25 bg-prussian/40 text-gold">
-                        {portfolio.icon ? (
-                          <span className="text-xl leading-none" aria-hidden="true">
-                            {portfolio.icon}
-                          </span>
-                        ) : (
-                          <Icon className="h-5 w-5" />
-                        )}
-                      </div>
+                      <PortfolioIconDisplay
+                        icon={portfolio.icon}
+                        fallback={<Icon className="h-5 w-5" />}
+                        size="lg"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <h2 className="truncate text-base font-semibold text-ink-primary">

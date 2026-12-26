@@ -35,6 +35,7 @@ import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useToast } from "@/components/ui/ToastProvider";
 import { EmptyState } from "@/components/ui/StateViews";
 import { AssetLogo } from "@/components/ui/AssetLogo";
+import { PortfolioIconDisplay } from "@/components/ui/PortfolioIconPicker";
 import {
   PortfolioChart,
   type BenchmarkSeriesPoint,
@@ -1034,13 +1035,11 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
                     className="flex items-center justify-between rounded-xl border border-gold/10 bg-obsidian/60 px-3 py-2 text-xs transition-colors hover:border-gold/35"
                   >
                     <div className="flex items-center gap-2">
-                      {portfolioRow?.icon ? (
-                        <span className="text-base leading-none" aria-hidden="true">
-                          {portfolioRow.icon}
-                        </span>
-                      ) : (
-                        <Layers className="h-3.5 w-3.5 text-gold" />
-                      )}
+                      <PortfolioIconDisplay
+                        icon={portfolioRow?.icon}
+                        fallback={<Layers className="h-3.5 w-3.5 text-gold" />}
+                        size="sm"
+                      />
                       <span className="font-semibold text-ink-primary">{p.name}</span>
                     </div>
                     <div className="text-right tabular-nums">
