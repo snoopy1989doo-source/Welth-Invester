@@ -700,19 +700,27 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* THB / USD Display Currency Segmented Toggle */}
+          {/* THB / USD Display Currency Sliding Active Pill */}
           <div
             role="group"
             aria-label="เลือกสกุลเงินแสดงผลบน Dashboard"
-            className="inline-flex rounded-xl border border-gold/25 bg-obsidian/85 p-0.5 text-xs"
+            className="relative grid grid-cols-2 rounded-xl border border-gold/25 bg-obsidian/85 p-0.5 text-xs"
           >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg bg-gradient-to-r from-gold to-gold-soft shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                transform:
+                  displayCurrency === "USD" ? "translate3d(100%, 0, 0)" : "translate3d(0, 0, 0)",
+              }}
+            />
             <button
               type="button"
               onClick={() => handleCurrencyToggle("THB")}
               aria-pressed={displayCurrency === "THB"}
-              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+              className={`relative z-10 rounded-lg px-2.5 py-1 font-semibold transition-colors ${
                 displayCurrency === "THB"
-                  ? "bg-gradient-to-r from-gold to-gold-soft text-obsidian shadow-xs"
+                  ? "text-obsidian"
                   : "text-ink-secondary hover:text-ink-primary"
               }`}
             >
@@ -722,9 +730,9 @@ export function DashboardClient({ initialData }: { initialData: DashboardInitial
               type="button"
               onClick={() => handleCurrencyToggle("USD")}
               aria-pressed={displayCurrency === "USD"}
-              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+              className={`relative z-10 rounded-lg px-2.5 py-1 font-semibold transition-colors ${
                 displayCurrency === "USD"
-                  ? "bg-gradient-to-r from-gold to-gold-soft text-obsidian shadow-xs"
+                  ? "text-obsidian"
                   : "text-ink-secondary hover:text-ink-primary"
               }`}
             >

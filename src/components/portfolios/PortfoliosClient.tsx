@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   Briefcase,
   ChevronRight,
   Coins,
   Eye,
   EyeOff,
   FileBarChart2,
+  GripVertical,
   Pencil,
   PiggyBank,
   Plus,
@@ -32,7 +35,11 @@ import {
   PortfolioIconDisplay,
   PortfolioIconPicker,
 } from "@/components/ui/PortfolioIconPicker";
-import { createPortfolioAction, updatePortfolioAction } from "@/app/(app)/portfolios/actions";
+import {
+  createPortfolioAction,
+  reorderPortfoliosAction,
+  updatePortfolioAction,
+} from "@/app/(app)/portfolios/actions";
 
 interface PortfoliosClientProps {
   portfolios: PortfolioRow[];
@@ -78,6 +85,16 @@ export function PortfoliosClient({
   const [isPending, startTransition] = useTransition();
   const [showArchived, setShowArchived] = useState(false);
 
+  // Optimistic local portfolio order for smooth drag-and-drop & 1-tap reordering
+  const [orderedPortfolios, setOrderedPortfolios] = useState<PortfolioRow[]>(portfolios);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+
+  useEffect(() => {
+    setOrderedPortfolios(portfolios);
+  }, [portfolios]);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PortfolioRow | null>(null);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
@@ -91,8 +108,66 @@ export function PortfoliosClient({
   const [description, setDescription] = useState("");
   const [createDefaultWallet, setCreateDefaultWallet] = useState(true);
 
-  const visiblePortfolios = portfolios.filter((p) => (showArchived ? true : !p.is_archived));
-  const archivedCount = portfolios.filter((p) => p.is_archived).length;
+  const visiblePortfolios = orderedPortfolios.filter((p) =>
+    showArchived ? true : !p.is_archived
+  );
+  const archivedCount = orderedPortfolios.filter((p) => p.is_archived).length;
+
+  function persistNewOrder(nextList: PortfolioRow[], previousList: PortfolioRow[]) {
+    setOrderedPortfolios(nextList);
+    setIsSavingOrder(true);
+    startTransition(async () => {
+      const res = await reorderPortfoliosAction(nextList.map((p) => p.id));
+      setIsSavingOrder(false);
+      if (!res.ok) {
+        setOrderedPortfolios(previousList);
+        showToast({ variant: "error", title: res.message });
+        return;
+      }
+      showToast({
+        variant: "success",
+        title: "บันทึกลำดับพอร์ตเรียบร้อยแล้ว",
+        durationMs: 2200,
+      });
+      router.refresh();
+    });
+  }
+
+  function handleMoveVisible(portfolioId: string, direction: -1 | 1) {
+    const visibleIdx = visiblePortfolios.findIndex((p) => p.id === portfolioId);
+    const targetVisibleIdx = visibleIdx + direction;
+    if (visibleIdx < 0 || targetVisibleIdx < 0 || targetVisibleIdx >= visiblePortfolios.length) {
+      return;
+    }
+
+    const targetId = visiblePortfolios[targetVisibleIdx].id;
+    const prev = orderedPortfolios;
+    const fromFullIdx = prev.findIndex((p) => p.id === portfolioId);
+    const toFullIdx = prev.findIndex((p) => p.id === targetId);
+    if (fromFullIdx < 0 || toFullIdx < 0) return;
+
+    const next = [...prev];
+    const [moved] = next.splice(fromFullIdx, 1);
+    next.splice(toFullIdx, 0, moved);
+    persistNewOrder(next, prev);
+  }
+
+  function handleDropOnCard(targetId: string) {
+    const sourceId = draggedId;
+    setDraggedId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId) return;
+
+    const prev = orderedPortfolios;
+    const fromIdx = prev.findIndex((p) => p.id === sourceId);
+    const toIdx = prev.findIndex((p) => p.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const next = [...prev];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    persistNewOrder(next, prev);
+  }
 
   function openCreate() {
     setEditing(null);
@@ -207,10 +282,15 @@ export function PortfoliosClient({
         <div>
           <h1 className="text-xl font-semibold text-ink-primary sm:text-2xl">พอร์ตการลงทุนทั้งหมด</h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            จัดการหลายพอร์ต แยกกระเป๋าเงินสด และกำหนดสวิตช์การรวมยอดเข้า Dashboard หรือรายไตรมาส
+            จัดการหลายพอร์ต ลากการ์ดหรือกดปุ่มลูกศรเพื่อจัดลำดับการแสดงผล (ซิงค์ไปยังหน้า Dashboard ด้วย)
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isSavingOrder ? (
+            <span className="rounded-xl border border-gold/25 bg-gold/10 px-3 py-1.5 text-xs text-gold-soft">
+              กำลังบันทึกลำดับ...
+            </span>
+          ) : null}
           {archivedCount > 0 ? (
             <button
               type="button"
@@ -257,7 +337,7 @@ export function PortfoliosClient({
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visiblePortfolios.map((portfolio) => {
+          {visiblePortfolios.map((portfolio, idx) => {
             const summary = summaries[portfolio.id];
             const meta = PORTFOLIO_TYPE_META[portfolio.portfolio_type];
             const Icon = meta.Icon;
@@ -266,17 +346,58 @@ export function PortfoliosClient({
             const totalProfit = summary?.totalProfitBase ?? 0;
             const simpleRet = summary?.simpleReturnPercent ?? null;
             const sign = getSignIndicator(totalProfit);
+            const isDraggingThis = draggedId === portfolio.id;
+            const isDropTarget = dragOverId === portfolio.id && draggedId !== portfolio.id;
+            const canReorder = visiblePortfolios.length > 1 && isConfigured;
 
             return (
               <div
                 key={portfolio.id}
-                className={`surface-card flex flex-col justify-between rounded-2xl p-5 transition-colors hover:border-gold/35 ${
+                draggable={canReorder}
+                onDragStart={(e) => {
+                  setDraggedId(portfolio.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", portfolio.id);
+                }}
+                onDragOver={(e) => {
+                  if (!draggedId || draggedId === portfolio.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverId !== portfolio.id) setDragOverId(portfolio.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === portfolio.id) setDragOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropOnCard(portfolio.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                className={`surface-card-interactive animate-fade-up flex flex-col justify-between rounded-2xl p-5 ${
                   portfolio.is_archived ? "opacity-65" : ""
+                } ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${
+                  isDraggingThis ? "scale-[0.98] opacity-45 ring-1 ring-gold/40" : ""
+                } ${
+                  isDropTarget
+                    ? "scale-[1.015] border-gold/80 ring-2 ring-gold/60 shadow-[0_0_24px_-6px_rgba(212,175,55,0.45)]"
+                    : ""
                 }`}
+                style={{ animationDelay: `${Math.min(idx * 45, 220)}ms` }}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {canReorder ? (
+                        <span
+                          title="ลากเพื่อสลับตำแหน่งการ์ดพอร์ต"
+                          className="hidden shrink-0 text-ink-muted/70 transition-colors group-hover:text-gold sm:inline-flex"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </span>
+                      ) : null}
                       <PortfolioIconDisplay
                         icon={portfolio.icon}
                         fallback={<Icon className="h-5 w-5" />}
@@ -296,12 +417,36 @@ export function PortfoliosClient({
                         <p className="text-xs text-ink-secondary">{meta.label}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5">
+                      {canReorder ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0 || isSavingOrder}
+                            onClick={() => handleMoveVisible(portfolio.id, -1)}
+                            aria-label={`ย้ายพอร์ต ${portfolio.name} ไปก่อนหน้า`}
+                            title="ย้ายไปก่อนหน้า"
+                            className="btn-tactile rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-gold disabled:cursor-not-allowed disabled:opacity-25"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === visiblePortfolios.length - 1 || isSavingOrder}
+                            onClick={() => handleMoveVisible(portfolio.id, 1)}
+                            aria-label={`ย้ายพอร์ต ${portfolio.name} ไปถัดไป`}
+                            title="ย้ายไปถัดไป"
+                            className="btn-tactile rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-gold disabled:cursor-not-allowed disabled:opacity-25"
+                          >
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => openEdit(portfolio)}
                         aria-label={`แก้ไขพอร์ต ${portfolio.name}`}
-                        className="rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-gold"
+                        className="btn-tactile rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-gold"
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
@@ -310,7 +455,7 @@ export function PortfoliosClient({
                         disabled={isPending}
                         onClick={() => handleToggleArchive(portfolio)}
                         aria-label={portfolio.is_archived ? "กู้คืนพอร์ต" : "เก็บพอร์ตเข้าคลัง"}
-                        className="rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-ink-primary"
+                        className="btn-tactile rounded-lg p-1.5 text-ink-muted hover:bg-slate-elevated hover:text-ink-primary"
                       >
                         <Archive className="h-4 w-4" />
                       </button>
@@ -391,9 +536,9 @@ export function PortfoliosClient({
           role="dialog"
           aria-modal="true"
           aria-label={editing ? "แก้ไขพอร์ต" : "สร้างพอร์ตใหม่"}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
+          <div className="surface-card animate-scale-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <h2 className="text-lg font-semibold text-ink-primary">
                 {editing ? `แก้ไขพอร์ต: ${editing.name}` : "สร้างพอร์ตการลงทุนใหม่"}

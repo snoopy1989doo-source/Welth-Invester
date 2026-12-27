@@ -82,11 +82,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((toast) => {
           const style = variantStyles[toast.variant];
           const Icon = style.Icon;
+          const duration = toast.durationMs ?? 3800;
+          const barColor =
+            toast.variant === "success"
+              ? "bg-emerald-profit/70"
+              : toast.variant === "error"
+                ? "bg-crimson-loss/70"
+                : "bg-gold/75";
           return (
             <div
               key={toast.id}
               role="status"
-              className={`pointer-events-auto flex w-full items-start gap-3 rounded-xl border p-3.5 shadow-2xl backdrop-blur-md transition-all ${style.border}`}
+              className={`animate-toast-in pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-xl border p-3.5 shadow-2xl backdrop-blur-md ${style.border}`}
             >
               <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${style.iconColor}`} />
               <div className="min-w-0 flex-1">
@@ -105,6 +112,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               >
                 <X className="h-4 w-4" />
               </button>
+              {duration > 0 ? (
+                <div
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 bottom-0 h-0.5 origin-left ${barColor}`}
+                  style={{ animation: `wi-shrink-x ${duration}ms linear forwards` }}
+                />
+              ) : null}
             </div>
           );
         })}

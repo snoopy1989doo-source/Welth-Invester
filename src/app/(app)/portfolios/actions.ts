@@ -84,6 +84,16 @@ export async function createPortfolioAction(
     return { ok: false, message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
   }
 
+  // Place newly created portfolio at the end of the user's current sort order
+  const { data: existingLast } = await supabase
+    .from("portfolios")
+    .select("sort_order")
+    .eq("user_id", user.id)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const nextSortOrder = existingLast ? existingLast.sort_order + 1 : 0;
+
   const { data: portfolio, error } = await supabase
     .from("portfolios")
     .insert({
@@ -95,6 +105,7 @@ export async function createPortfolioAction(
       include_in_dashboard: parsed.data.include_in_dashboard,
       include_in_quarterly_snapshot: parsed.data.include_in_quarterly_snapshot,
       description: parsed.data.description || null,
+      sort_order: nextSortOrder,
     })
     .select("id")
     .single();
@@ -205,6 +216,60 @@ export async function updatePortfolioAction(
     ok: true,
     message: "บันทึกการตั้งค่าพอร์ตเรียบร้อยแล้ว",
     data: { version: data.version },
+  };
+}
+
+const reorderPortfoliosSchema = z.object({
+  orderedIds: z.array(z.string().uuid()).min(1),
+});
+
+export async function reorderPortfoliosAction(
+  orderedIds: string[]
+): Promise<ActionResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, message: "ยังไม่ได้เชื่อมต่อ Supabase (.env.local)" };
+  }
+  const parsed = reorderPortfoliosSchema.safeParse({ orderedIds });
+  if (!parsed.success) {
+    return { ok: false, message: "ลำดับพอร์ตไม่ถูกต้อง" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    return { ok: false, message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+  }
+
+  const results = await Promise.all(
+    parsed.data.orderedIds.map((id, index) =>
+      supabase
+        .from("portfolios")
+        .update({ sort_order: index })
+        .eq("id", id)
+        .eq("user_id", user.id)
+    )
+  );
+
+  const firstError = results.find((r) => r.error)?.error;
+  if (firstError) {
+    console.error("[reorderPortfoliosAction]", firstError);
+    return {
+      ok: false,
+      message: formatSupabaseActionError(firstError, "ไม่สามารถบันทึกลำดับพอร์ตได้"),
+    };
+  }
+
+  revalidatePath("/portfolios");
+  revalidatePath("/");
+  revalidatePath("/cash");
+  revalidatePath("/transactions");
+
+  return {
+    ok: true,
+    message: "บันทึกลำดับการจัดวางพอร์ตเรียบร้อยแล้ว",
   };
 }
 

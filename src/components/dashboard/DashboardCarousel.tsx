@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -13,6 +13,8 @@ import {
   Coins,
   ArrowUpRight,
   Sparkles,
+  Pause,
+  Play,
 } from "lucide-react";
 import {
   formatCurrency,
@@ -48,6 +50,8 @@ export interface DashboardCarouselProps {
   ytdNetDividendsBase: number;
 }
 
+const AUTO_SLIDE_MS = 7000;
+
 const SLIDE_META = [
   { id: "overview", shortLabel: "ภาพรวม", title: "ภาพรวมความมั่งคั่ง & วันนี้" },
   { id: "portfolios", shortLabel: "รายพอร์ต", title: "สรุปรายพอร์ต (Portfolios Pulse)" },
@@ -79,10 +83,20 @@ export function DashboardCarousel({
   ytdNetDividendsBase,
 }: DashboardCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isTouching, setIsTouching] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
+  const isHorizontalLock = useRef<boolean | null>(null);
 
   const slideCount = SLIDE_META.length;
+  const isAutoPlaying = !isHovered && !isTouching && !isFocused && !isTabHidden && !userPaused;
 
   const goPrev = useCallback(() => {
     setActiveIndex((prev) => (prev - 1 + slideCount) % slideCount);
@@ -91,6 +105,24 @@ export function DashboardCarousel({
   const goNext = useCallback(() => {
     setActiveIndex((prev) => (prev + 1) % slideCount);
   }, [slideCount]);
+
+  // Pause auto-slide when browser tab is hidden
+  useEffect(() => {
+    function handleVisibility() {
+      setIsTabHidden(document.hidden);
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
+  // Auto-slide every 7 seconds; resets cleanly whenever activeIndex changes or pauses immediately on interaction
+  useEffect(() => {
+    if (!isAutoPlaying) return;
+    const timer = window.setTimeout(() => {
+      setActiveIndex((prev) => (prev + 1) % slideCount);
+    }, AUTO_SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, isAutoPlaying, slideCount]);
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLElement>) {
     if (e.key === "ArrowLeft") {
@@ -105,29 +137,50 @@ export function DashboardCarousel({
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
     const touch = e.touches[0];
     if (!touch) return;
+    setIsTouching(true);
     touchStartX.current = touch.clientX;
     touchStartY.current = touch.clientY;
+    isHorizontalLock.current = null;
+    setDragOffsetPx(0);
   }
 
-  function handleTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+  function handleTouchMove(e: React.TouchEvent<HTMLDivElement>) {
     if (touchStartX.current === null || touchStartY.current === null) return;
-    const touch = e.changedTouches[0];
+    const touch = e.touches[0];
     if (!touch) return;
+
     const dx = touch.clientX - touchStartX.current;
     const dy = touch.clientY - touchStartY.current;
-    touchStartX.current = null;
-    touchStartY.current = null;
 
-    // Trigger swipe only if horizontal drag is clear and dominant over vertical scroll
-    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      if (dx < 0) goNext();
+    if (isHorizontalLock.current === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      isHorizontalLock.current = Math.abs(dx) > Math.abs(dy) * 1.15;
+    }
+
+    if (isHorizontalLock.current) {
+      setIsDragging(true);
+      // Soft elastic resistance at edges
+      const atLeftEdge = activeIndex === 0 && dx > 0;
+      const atRightEdge = activeIndex === slideCount - 1 && dx < 0;
+      const resistedDx = atLeftEdge || atRightEdge ? dx * 0.32 : dx;
+      setDragOffsetPx(resistedDx);
+    }
+  }
+
+  function finishTouchDrag() {
+    if (isHorizontalLock.current && Math.abs(dragOffsetPx) >= 44) {
+      if (dragOffsetPx < 0) goNext();
       else goPrev();
     }
+    touchStartX.current = null;
+    touchStartY.current = null;
+    isHorizontalLock.current = null;
+    setIsDragging(false);
+    setDragOffsetPx(0);
+    setIsTouching(false);
   }
 
   const totalPlSign = getSignIndicator(totalProfitBase);
   const todayPlSign = getSignIndicator(todayPlBase);
-  const currentMeta = SLIDE_META[activeIndex];
 
   const hasInvGoal = annualInvestmentGoal !== null && annualInvestmentGoal > 0;
   const hasWealthGoal = annualWealthGoal !== null && annualWealthGoal > 0;
@@ -144,13 +197,24 @@ export function DashboardCarousel({
       aria-label="สรุปภาพรวมความมั่งคั่ง 5 มุมมอง"
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className="surface-card relative overflow-hidden rounded-2xl focus:outline-none focus:ring-2 focus:ring-gold/35"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onFocus={() => setIsFocused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsFocused(false);
+        }
+      }}
+      className="surface-card animate-fade-up relative overflow-hidden rounded-2xl focus:outline-none focus:ring-2 focus:ring-gold/35"
     >
-      {/* Bespoke impasto oil painting texture with dark left scrim for razor-sharp numbers */}
+      {/* Bespoke impasto oil painting texture with subtle slide parallax */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-cover bg-right opacity-35"
-        style={{ backgroundImage: "url('/images/hero-impasto.jpg')" }}
+        className="pointer-events-none absolute inset-0 bg-cover bg-right opacity-35 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{
+          backgroundImage: "url('/images/hero-impasto.jpg')",
+          transform: `scale(1.08) translate3d(${activeIndex * -1.8}%, 0, 0)`,
+        }}
       />
       <div
         aria-hidden="true"
@@ -158,7 +222,7 @@ export function DashboardCarousel({
       />
 
       <div className="relative flex flex-col gap-4 p-4 sm:p-6">
-        {/* Top Bar: Slide Pill Tabs + Prev/Next Controls */}
+        {/* Top Bar: Slide Pill Tabs + Play/Pause & Prev/Next Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="tablist"
@@ -174,10 +238,10 @@ export function DashboardCarousel({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveIndex(idx)}
-                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:text-xs ${
+                  className={`btn-tactile rounded-xl border px-2.5 py-1 text-[11px] font-semibold sm:text-xs ${
                     selected
-                      ? "border-gold/50 bg-gold/20 text-gold-soft"
-                      : "border-gold/15 bg-obsidian/65 text-ink-secondary hover:border-gold/30 hover:text-ink-primary"
+                      ? "border-gold/55 bg-gold/20 text-gold-soft shadow-[0_0_16px_-6px_rgba(212,175,55,0.65)]"
+                      : "border-gold/15 bg-obsidian/65 text-ink-secondary hover:border-gold/35 hover:text-ink-primary"
                   }`}
                 >
                   {slide.shortLabel}
@@ -192,9 +256,28 @@ export function DashboardCarousel({
             </span>
             <button
               type="button"
+              onClick={() => setUserPaused((p) => !p)}
+              aria-label={userPaused ? "เล่นเลื่อนสไลด์อัตโนมัติ" : "หยุดเลื่อนสไลด์อัตโนมัติ"}
+              title={
+                userPaused
+                  ? "เล่นเลื่อนอัตโนมัติ (ทุก 7 วินาที)"
+                  : isHovered || isTouching
+                    ? "หยุดชั่วคราวขณะชี้/แตะ"
+                    : "หยุดเลื่อนอัตโนมัติ"
+              }
+              className={`btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
+                userPaused
+                  ? "border-gold/45 bg-gold/15 text-gold-soft"
+                  : "border-gold/20 bg-obsidian/75 text-ink-secondary hover:border-gold/45 hover:text-gold-soft"
+              }`}
+            >
+              {userPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
               onClick={goPrev}
               aria-label="สไลด์ก่อนหน้า"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary transition-colors hover:border-gold/45 hover:text-gold-soft"
+              className="btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary hover:border-gold/45 hover:text-gold-soft"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -202,36 +285,52 @@ export function DashboardCarousel({
               type="button"
               onClick={goNext}
               aria-label="สไลด์ถัดไป"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary transition-colors hover:border-gold/45 hover:text-gold-soft"
+              className="btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gold/20 bg-obsidian/75 text-ink-secondary hover:border-gold/45 hover:text-gold-soft"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Active Slide Content (Touch-swipeable) */}
+        {/* Horizontal Sliding Track Viewport (Real-time finger drag + smooth spring snap) */}
         <div
           onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          role="tabpanel"
-          aria-label={currentMeta.title}
-          className="min-h-[190px] w-full min-w-0"
+          onTouchMove={handleTouchMove}
+          onTouchEnd={finishTouchDrag}
+          onTouchCancel={finishTouchDrag}
+          className="w-full overflow-hidden"
         >
-          {/* SLIDE 1: Wealth Overview & Today */}
-          {activeIndex === 0 ? (
-            <div className="space-y-4">
+          <div
+            className="flex w-full will-change-transform"
+            style={{
+              transform: `translate3d(calc(-${activeIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+              transition: isDragging
+                ? "none"
+                : "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            {/* SLIDE 1: Wealth Overview & Today */}
+            <div
+              role="tabpanel"
+              aria-hidden={activeIndex !== 0}
+              aria-label={SLIDE_META[0].title}
+              className="w-full shrink-0 space-y-4 pr-0.5"
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-3.5 w-3.5 text-gold" />
                     <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
-                      {currentMeta.title}
+                      {SLIDE_META[0].title}
                     </p>
                     <span className="rounded-md border border-gold/25 bg-obsidian/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold-soft">
                       {displayCurrency}
                     </span>
                   </div>
-                  <p className="mt-2 text-3xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-4xl">
+                  <p
+                    key={`val-${displayCurrency}`}
+                    className="animate-number-pop mt-2 text-3xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-4xl"
+                  >
                     {formatCurrency(totalAssetsValue, displayCurrency)}
                   </p>
                   <p className="mt-1.5 text-xs text-ink-secondary tabular-nums">
@@ -242,7 +341,10 @@ export function DashboardCarousel({
 
                 <div className="rounded-xl border border-gold/15 bg-obsidian/70 px-3.5 py-2.5 text-right tabular-nums">
                   <p className="text-[11px] text-ink-secondary">กำไร/ขาดทุนวันนี้ (Today P/L)</p>
-                  <p className={`mt-1 text-lg font-bold ${todayPlSign.textClass}`}>
+                  <p
+                    key={`today-${displayCurrency}`}
+                    className={`animate-number-pop mt-1 text-lg font-bold ${todayPlSign.textClass}`}
+                  >
                     {todayPlSign.symbol} {formatCurrency(Math.abs(todayPlBase), displayCurrency)}
                   </p>
                 </div>
@@ -272,17 +374,21 @@ export function DashboardCarousel({
                 </div>
               </div>
             </div>
-          ) : null}
 
-          {/* SLIDE 2: Portfolios Pulse */}
-          {activeIndex === 1 ? (
-            <div className="space-y-3">
+            {/* SLIDE 2: Portfolios Pulse */}
+            <div
+              role="tabpanel"
+              aria-hidden={activeIndex !== 1}
+              aria-label={SLIDE_META[1].title}
+              className="w-full shrink-0 space-y-3 pr-0.5"
+            >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
-                  {currentMeta.title} ({portfolios.length} พอร์ต)
+                  {SLIDE_META[1].title} ({portfolios.length} พอร์ต)
                 </p>
                 <Link
                   href="/portfolios"
+                  tabIndex={activeIndex === 1 ? 0 : -1}
                   className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
                 >
                   ดูพอร์ตทั้งหมด
@@ -303,7 +409,8 @@ export function DashboardCarousel({
                       <Link
                         key={p.portfolioId}
                         href={`/portfolios/${p.portfolioId}`}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-gold/15 bg-obsidian/70 px-3.5 py-3 transition-colors hover:border-gold/40"
+                        tabIndex={activeIndex === 1 ? 0 : -1}
+                        className="surface-card-interactive flex items-center justify-between gap-3 rounded-xl bg-obsidian/70 px-3.5 py-3"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <PortfolioIconDisplay
@@ -337,17 +444,21 @@ export function DashboardCarousel({
                 </div>
               )}
             </div>
-          ) : null}
 
-          {/* SLIDE 3: Top Movers (Best & Worst Performers) */}
-          {activeIndex === 2 ? (
-            <div className="space-y-3">
+            {/* SLIDE 3: Top Movers (Best & Worst Performers) */}
+            <div
+              role="tabpanel"
+              aria-hidden={activeIndex !== 2}
+              aria-label={SLIDE_META[2].title}
+              className="w-full shrink-0 space-y-3 pr-0.5"
+            >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
-                  {currentMeta.title}
+                  {SLIDE_META[2].title}
                 </p>
                 <Link
                   href="/assets"
+                  tabIndex={activeIndex === 2 ? 0 : -1}
                   className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
                 >
                   ดูสินทรัพย์ทั้งหมด
@@ -372,7 +483,8 @@ export function DashboardCarousel({
                         <Link
                           key={`c-best-${pos.portfolioId}-${pos.assetId}`}
                           href={`/assets/${pos.assetId}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-obsidian/70 px-3 py-2 transition-colors hover:border-gold/40"
+                          tabIndex={activeIndex === 2 ? 0 : -1}
+                          className="surface-card-interactive flex items-center justify-between gap-2 rounded-xl bg-obsidian/70 px-3 py-2"
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <AssetLogo
@@ -412,7 +524,8 @@ export function DashboardCarousel({
                         <Link
                           key={`c-worst-${pos.portfolioId}-${pos.assetId}`}
                           href={`/assets/${pos.assetId}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-obsidian/70 px-3 py-2 transition-colors hover:border-gold/40"
+                          tabIndex={activeIndex === 2 ? 0 : -1}
+                          className="surface-card-interactive flex items-center justify-between gap-2 rounded-xl bg-obsidian/70 px-3 py-2"
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <AssetLogo
@@ -443,21 +556,25 @@ export function DashboardCarousel({
                 </div>
               )}
             </div>
-          ) : null}
 
-          {/* SLIDE 4: Cash Ready & Live FX Rate */}
-          {activeIndex === 3 ? (
-            <div className="space-y-4">
+            {/* SLIDE 4: Cash Ready & Live FX Rate */}
+            <div
+              role="tabpanel"
+              aria-hidden={activeIndex !== 3}
+              aria-label={SLIDE_META[3].title}
+              className="w-full shrink-0 space-y-4 pr-0.5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Wallet className="h-4 w-4 text-gold" />
                   <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
-                    {currentMeta.title}
+                    {SLIDE_META[3].title}
                   </p>
                 </div>
                 <Link
                   href="/cash"
-                  className="inline-flex items-center gap-1 rounded-xl border border-gold/25 bg-obsidian/75 px-3 py-1 text-xs font-medium text-gold-soft transition-colors hover:border-gold/50"
+                  tabIndex={activeIndex === 3 ? 0 : -1}
+                  className="btn-tactile inline-flex items-center gap-1 rounded-xl border border-gold/25 bg-obsidian/75 px-3 py-1 text-xs font-medium text-gold-soft hover:border-gold/50"
                 >
                   จัดการกระเป๋าเงินสด
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -501,21 +618,25 @@ export function DashboardCarousel({
                 </div>
               </div>
             </div>
-          ) : null}
 
-          {/* SLIDE 5: Annual Goals & YTD Dividends */}
-          {activeIndex === 4 ? (
-            <div className="space-y-4">
+            {/* SLIDE 5: Annual Goals & YTD Dividends */}
+            <div
+              role="tabpanel"
+              aria-hidden={activeIndex !== 4}
+              aria-label={SLIDE_META[4].title}
+              className="w-full shrink-0 space-y-4 pr-0.5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Target className="h-4 w-4 text-gold" />
                   <p className="text-xs font-semibold tracking-wide text-gold-soft uppercase">
-                    {currentMeta.title}
+                    {SLIDE_META[4].title}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Link
                     href="/settings"
+                    tabIndex={activeIndex === 4 ? 0 : -1}
                     className="text-xs font-medium text-ink-secondary hover:text-gold-soft"
                   >
                     ตั้งเป้าหมาย
@@ -523,6 +644,7 @@ export function DashboardCarousel({
                   <span className="text-gold/30">•</span>
                   <Link
                     href="/dividends"
+                    tabIndex={activeIndex === 4 ? 0 : -1}
                     className="inline-flex items-center gap-1 text-xs font-medium text-gold-soft hover:underline"
                   >
                     ศูนย์ปันผล
@@ -532,7 +654,7 @@ export function DashboardCarousel({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-gold/15 bg-obsidian/70 p-4 space-y-3">
+                <div className="space-y-3 rounded-xl border border-gold/15 bg-obsidian/70 p-4">
                   <div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-ink-secondary">เป้าเงินลงทุนเพิ่มปีนี้</span>
@@ -550,7 +672,7 @@ export function DashboardCarousel({
                     </p>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-elevated">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-gold to-gold-soft"
+                        className="h-full rounded-full bg-gradient-to-r from-gold to-gold-soft transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         style={{ width: `${invGoalPct}%` }}
                       />
                     </div>
@@ -565,7 +687,7 @@ export function DashboardCarousel({
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-elevated">
                       <div
-                        className="h-full rounded-full bg-emerald-profit"
+                        className="h-full rounded-full bg-emerald-profit transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         style={{ width: `${wealthGoalPct}%` }}
                       />
                     </div>
@@ -574,6 +696,7 @@ export function DashboardCarousel({
                   {!hasInvGoal && !hasWealthGoal ? (
                     <Link
                       href="/settings"
+                      tabIndex={activeIndex === 4 ? 0 : -1}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-gold-soft hover:underline"
                     >
                       ไปตั้งเป้าหมายรายปีในหน้าตั้งค่า →
@@ -596,6 +719,7 @@ export function DashboardCarousel({
                   </div>
                   <Link
                     href="/dividends"
+                    tabIndex={activeIndex === 4 ? 0 : -1}
                     className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-gold-soft hover:underline"
                   >
                     ดูปฏิทินและประวัติปันผลทั้งหมด
@@ -604,10 +728,10 @@ export function DashboardCarousel({
                 </div>
               </div>
             </div>
-          ) : null}
+          </div>
         </div>
 
-        {/* Bottom Indicator Dots */}
+        {/* Bottom Indicator Pills with Live 7s Auto-Slide Progress Fill */}
         <div className="flex items-center justify-center gap-2 pt-1">
           {SLIDE_META.map((slide, idx) => {
             const active = idx === activeIndex;
@@ -617,10 +741,23 @@ export function DashboardCarousel({
                 type="button"
                 aria-label={`ไปยังสไลด์ ${idx + 1}: ${slide.shortLabel}`}
                 onClick={() => setActiveIndex(idx)}
-                className={`h-2 rounded-full transition-all ${
-                  active ? "w-6 bg-gold" : "w-2 bg-gold/25 hover:bg-gold/50"
+                className={`relative h-2 overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  active ? "w-10 bg-gold/25" : "w-2 bg-gold/25 hover:bg-gold/50"
                 }`}
-              />
+              >
+                {active ? (
+                  <span
+                    key={`progress-${activeIndex}-${isAutoPlaying ? "play" : "pause"}`}
+                    aria-hidden="true"
+                    className="absolute inset-0 origin-left rounded-full bg-gradient-to-r from-gold to-gold-soft"
+                    style={
+                      isAutoPlaying
+                        ? { animation: `wi-fill-x ${AUTO_SLIDE_MS}ms linear forwards` }
+                        : { transform: "scaleX(1)" }
+                    }
+                  />
+                ) : null}
+              </button>
             );
           })}
         </div>

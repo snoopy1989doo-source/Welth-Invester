@@ -626,9 +626,9 @@ export function TransactionsClient({
           role="dialog"
           aria-modal="true"
           aria-label={editingTx ? "แก้ไขธุรกรรม" : "บันทึกธุรกรรมลงทุน"}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
+          <div className="surface-card animate-scale-in max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <h2 className="text-lg font-semibold text-ink-primary">
                 {editingTx
@@ -1084,9 +1084,9 @@ export function TransactionsClient({
           role="dialog"
           aria-modal="true"
           aria-label="ประวัติการแก้ไข Audit Log"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-5 shadow-2xl">
+          <div className="surface-card animate-scale-in max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <div className="flex items-center gap-2">
                 <History className="h-5 w-5 text-gold" />

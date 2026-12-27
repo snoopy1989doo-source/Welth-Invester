@@ -254,7 +254,7 @@ export function DatePicker({
         <div
           role="dialog"
           aria-label="เลือกวันที่จากปฏิทิน"
-          className="surface-card absolute left-0 z-40 mt-1.5 w-72 rounded-2xl p-3.5 shadow-2xl"
+          className="surface-card animate-scale-in absolute left-0 z-40 mt-1.5 w-72 rounded-2xl p-3.5 shadow-2xl"
         >
           <div className="mb-3 flex items-center justify-between">
             <button

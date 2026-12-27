@@ -1,5 +1,13 @@
 # บันทึกเวอร์ชัน — Wealth Investor
 
+## v1.6.0 (2026-12-27) — กราฟ Stacked Bar + Dual Line Chart, ระบบแอนิเมชัน Kinetic Motion และลากจัดลำดับพอร์ต
+- **Monthly Diverging Stacked Bar Chart (`MonthlyBarChart.tsx`):** ปรับกราฟรายเดือนเป็น Stacked Bar บนเส้นฐาน `0` แยก 3 ส่วนชัดเจน (เงินลงทุนสุทธิเป็นฐานแท่ง, กำไรสีเขียวซ้อนขึ้นด้านบน, ขาดทุนสีแดงแยกใต้เส้น `0`) พร้อมแถบสรุป 3 ค่าและ Sliding Mode Pill
+- **Portfolio Dual Line Chart (`PortfolioChart.tsx`):** เปลี่ยนกราฟมูลค่าพอร์ต vs เงินลงทุนสุทธิเป็นเส้นคู่ล้วน (`LineSeries` ทองทึบ vs ฟ้าประ) พร้อม Live Crosshair Readout แสดงวันที่ มูลค่า เงินต้น และส่วนต่างตามเมาส์/นิ้ว
+- **Kinetic Motion System & Auto-slide Carousel (`DashboardCarousel.tsx`, `globals.css`, `ToastProvider.tsx`, `AppShell.tsx`):**
+  - อัปเกรด Carousel เป็น Horizontal Sliding Track (`translate3d`), ลากตามนิ้วจริงบนมือถือ, Auto-slide อัตโนมัติทุก 7 วินาที (หยุดอัตโนมัติทันทีเมื่อแตะ/ชี้เมาส์/ซ่อนแท็บ + ปุ่ม Play/Pause), แถบ Progress 7 วินาที และพื้นหลัง Impasto Parallax
+  - เพิ่ม Sliding Pill ปุ่มสลับ `THB | USD`, แอนิเมชันเปิด-ปิด Modal ทุกหน้า, Mobile Sheet slide-up, Toast countdown bar และ Hover Lift บนการ์ด (เคารพ `prefers-reduced-motion`)
+- **สลับตำแหน่งการ์ดพอร์ต (`PortfoliosClient.tsx`, `portfolios/actions.ts`):** รองรับลากวาง (Drag & Drop) บนเดสก์ท็อปและปุ่มลูกศร `← / →` บนมือถือ บันทึกลำดับลง `portfolios.sort_order` บน Supabase พร้อมซิงค์ลำดับไปยัง Dashboard และ Carousel ทันที
+
 ## v1.5.0 (2026-12-26) — ชุดภาพลักษณ์ Dark Luxury ครบชุด (Empty State, ไอคอนพอร์ต 3D และ Avatar สำเร็จรูป)
 - เพิ่มภาพประกอบหน้า Empty State สไตล์ Dark Luxury (`public/images/empty-vault.jpg`) แสดงในหน้าข้อมูลว่างทุกหน้าผ่าน `StateViews.tsx`
 - เพิ่มชุดไอคอนพอร์ต Custom Luxury 3D โทนทอง-มรกต 4 แบบ (โล่ทอง, ต้นไม้ปันผล, จรวดทอง, ทองคำแท่ง) ใน `PortfolioIconPicker` พร้อมคอมโพเนนต์ `PortfolioIconDisplay` ใช้ได้ทั้งหน้าพอร์ตและ Dashboard คู่กับอีโมจิเดิม

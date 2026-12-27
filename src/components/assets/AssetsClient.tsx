@@ -342,9 +342,9 @@ export function AssetsClient({
           role="dialog"
           aria-modal="true"
           aria-label="เพิ่มสินทรัพย์ใหม่"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
+          <div className="surface-card animate-scale-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <h2 className="text-lg font-semibold text-ink-primary">เพิ่มสินทรัพย์ใหม่</h2>
               <button

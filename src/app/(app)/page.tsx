@@ -56,7 +56,8 @@ export default async function DashboardPage() {
           .from("portfolios")
           .select("*")
           .eq("user_id", user.id)
-          .order("sort_order", { ascending: true }),
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true }),
         supabase.from("cash_accounts").select("*").eq("user_id", user.id),
         supabase.from("assets").select("*").eq("user_id", user.id),
         supabase

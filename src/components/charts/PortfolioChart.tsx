@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AreaSeries,
   ColorType,
   createChart,
   LineSeries,
@@ -34,6 +33,15 @@ interface PortfolioChartProps {
   loadingBenchmarks?: boolean;
 }
 
+interface CrosshairReadout {
+  date: string;
+  totalValue?: number;
+  netInvested?: number;
+  twrPercent?: number;
+  sp500Percent?: number;
+  nasdaqPercent?: number;
+}
+
 const TIMEFRAMES: { value: ChartTimeframe; label: string }[] = [
   { value: "1W", label: "1 สัปดาห์ (1W)" },
   { value: "1M", label: "1 เดือน (1M)" },
@@ -42,6 +50,17 @@ const TIMEFRAMES: { value: ChartTimeframe; label: string }[] = [
   { value: "1Y", label: "1 ปี (1Y)" },
   { value: "ALL", label: "ทั้งหมด (ALL)" },
 ];
+
+function formatMoney(value: number, currency: CurrencyCode, signed = false): string {
+  const formatted = new Intl.NumberFormat("th-TH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(value));
+  const prefix = currency === "USD" ? "$" : "฿";
+  if (signed && value > 0) return `+${prefix}${formatted}`;
+  if (value < 0) return `-${prefix}${formatted}`;
+  return `${prefix}${formatted}`;
+}
 
 function computeCutoffIso(lastDateStr: string, timeframe: ChartTimeframe): string | null {
   if (timeframe === "ALL") return null;
@@ -99,6 +118,7 @@ export function PortfolioChart({
   const [mode, setMode] = useState<"value" | "twr">("value");
   const [showSp500, setShowSp500] = useState(true);
   const [showNasdaq, setShowNasdaq] = useState(false);
+  const [hovered, setHovered] = useState<CrosshairReadout | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const filteredPoints = useMemo(() => {
@@ -138,13 +158,31 @@ export function PortfolioChart({
     return normalizeToPercentReturn(nasdaqHistory, filteredPoints[0].date);
   }, [showNasdaq, nasdaqHistory, filteredPoints]);
 
+  // Latest summary readout when crosshair is not hovered
+  const latestReadout = useMemo<CrosshairReadout | null>(() => {
+    if (filteredPoints.length === 0) return null;
+    const last = filteredPoints[filteredPoints.length - 1];
+    const lastTwr = rebasedTwr[rebasedTwr.length - 1]?.value ?? 0;
+    const lastSp = sp500ReturnSeries[sp500ReturnSeries.length - 1]?.value;
+    const lastNdx = nasdaqReturnSeries[nasdaqReturnSeries.length - 1]?.value;
+    return {
+      date: last.date,
+      totalValue: last.totalValue,
+      netInvested: last.netInvested,
+      twrPercent: lastTwr,
+      sp500Percent: lastSp,
+      nasdaqPercent: lastNdx,
+    };
+  }, [filteredPoints, rebasedTwr, sp500ReturnSeries, nasdaqReturnSeries]);
+
   useEffect(() => {
+    setHovered(null);
     const container = containerRef.current;
     if (!container || filteredPoints.length === 0) return;
 
     const chart = createChart(container, {
       width: container.clientWidth,
-      height: 320,
+      height: 330,
       layout: {
         background: { type: ColorType.Solid, color: "#0A0D12" },
         textColor: "#94A3B8",
@@ -167,12 +205,17 @@ export function PortfolioChart({
       },
     });
 
+    const showDots = filteredPoints.length <= 20;
+
     if (mode === "value") {
-      const valueSeries = chart.addSeries(AreaSeries, {
-        lineColor: "#D4AF37",
-        topColor: "rgba(212, 175, 55, 0.28)",
-        bottomColor: "rgba(212, 175, 55, 0.01)",
-        lineWidth: 2,
+      // Pure Dual Line Chart: Portfolio Value (Solid Warm Gold) vs Net Invested Capital (Dashed Sky Blue)
+      const valueSeries = chart.addSeries(LineSeries, {
+        color: "#E5C158",
+        lineWidth: 3,
+        lineStyle: LineStyle.Solid,
+        pointMarkersVisible: showDots,
+        pointMarkersRadius: 4,
+        crosshairMarkerRadius: 5,
         title: `มูลค่าพอร์ต (${currency})`,
       });
       valueSeries.setData(
@@ -183,9 +226,12 @@ export function PortfolioChart({
       );
 
       const investedSeries = chart.addSeries(LineSeries, {
-        color: "#64748B",
+        color: "#60A5FA",
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
+        pointMarkersVisible: showDots,
+        pointMarkersRadius: 3,
+        crosshairMarkerRadius: 4,
         title: "เงินลงทุนสุทธิ",
       });
       investedSeries.setData(
@@ -194,13 +240,27 @@ export function PortfolioChart({
           value: Number(p.netInvested.toFixed(2)),
         }))
       );
+
+      chart.subscribeCrosshairMove((param) => {
+        if (!param.time || !param.point) {
+          setHovered(null);
+          return;
+        }
+        const valPoint = param.seriesData.get(valueSeries) as { value?: number } | undefined;
+        const invPoint = param.seriesData.get(investedSeries) as { value?: number } | undefined;
+        setHovered({
+          date: String(param.time),
+          totalValue: valPoint?.value,
+          netInvested: invPoint?.value,
+        });
+      });
     } else {
       const lastTwr = rebasedTwr[rebasedTwr.length - 1]?.value ?? 0;
-      const twrSeries = chart.addSeries(AreaSeries, {
-        lineColor: lastTwr >= 0 ? "#10B981" : "#EF4444",
-        topColor: lastTwr >= 0 ? "rgba(16, 185, 129, 0.25)" : "rgba(239, 68, 68, 0.25)",
-        bottomColor: "rgba(10, 13, 18, 0.01)",
-        lineWidth: 2,
+      const twrSeries = chart.addSeries(LineSeries, {
+        color: lastTwr >= 0 ? "#10B981" : "#EF4444",
+        lineWidth: 3,
+        pointMarkersVisible: showDots,
+        pointMarkersRadius: 4,
         title: "Portfolio TWR %",
         priceFormat: {
           type: "custom",
@@ -209,31 +269,53 @@ export function PortfolioChart({
       });
       twrSeries.setData(rebasedTwr);
 
-      if (sp500ReturnSeries.length > 0) {
-        const spSeries = chart.addSeries(LineSeries, {
-          color: "#D4AF37",
-          lineWidth: 2,
-          title: "S&P 500 %",
-          priceFormat: {
-            type: "custom",
-            formatter: (price: number) => `${price >= 0 ? "+" : ""}${price.toFixed(2)}%`,
-          },
-        });
-        spSeries.setData(sp500ReturnSeries);
-      }
+      const spSeries =
+        sp500ReturnSeries.length > 0
+          ? chart.addSeries(LineSeries, {
+              color: "#D4AF37",
+              lineWidth: 2,
+              title: "S&P 500 %",
+              priceFormat: {
+                type: "custom",
+                formatter: (price: number) => `${price >= 0 ? "+" : ""}${price.toFixed(2)}%`,
+              },
+            })
+          : null;
+      if (spSeries) spSeries.setData(sp500ReturnSeries);
 
-      if (nasdaqReturnSeries.length > 0) {
-        const ndxSeries = chart.addSeries(LineSeries, {
-          color: "#38BDF8",
-          lineWidth: 2,
-          title: "Nasdaq %",
-          priceFormat: {
-            type: "custom",
-            formatter: (price: number) => `${price >= 0 ? "+" : ""}${price.toFixed(2)}%`,
-          },
+      const ndxSeries =
+        nasdaqReturnSeries.length > 0
+          ? chart.addSeries(LineSeries, {
+              color: "#38BDF8",
+              lineWidth: 2,
+              title: "Nasdaq %",
+              priceFormat: {
+                type: "custom",
+                formatter: (price: number) => `${price >= 0 ? "+" : ""}${price.toFixed(2)}%`,
+              },
+            })
+          : null;
+      if (ndxSeries) ndxSeries.setData(nasdaqReturnSeries);
+
+      chart.subscribeCrosshairMove((param) => {
+        if (!param.time || !param.point) {
+          setHovered(null);
+          return;
+        }
+        const twrPt = param.seriesData.get(twrSeries) as { value?: number } | undefined;
+        const spPt = spSeries
+          ? (param.seriesData.get(spSeries) as { value?: number } | undefined)
+          : undefined;
+        const ndxPt = ndxSeries
+          ? (param.seriesData.get(ndxSeries) as { value?: number } | undefined)
+          : undefined;
+        setHovered({
+          date: String(param.time),
+          twrPercent: twrPt?.value,
+          sp500Percent: spPt?.value,
+          nasdaqPercent: ndxPt?.value,
         });
-        ndxSeries.setData(nasdaqReturnSeries);
-      }
+      });
     }
 
     chart.timeScale().fitContent();
@@ -252,31 +334,51 @@ export function PortfolioChart({
     };
   }, [filteredPoints, mode, currency, rebasedTwr, sp500ReturnSeries, nasdaqReturnSeries]);
 
+  const readout = hovered ?? latestReadout;
+  const valueDiff =
+    readout?.totalValue !== undefined && readout?.netInvested !== undefined
+      ? readout.totalValue - readout.netInvested
+      : null;
+  const valueDiffPct =
+    valueDiff !== null && readout?.netInvested && readout.netInvested > 0
+      ? (valueDiff / readout.netInvested) * 100
+      : null;
+
   return (
-    <section className="surface-card space-y-4 rounded-2xl p-5">
+    <section className="surface-card animate-fade-up space-y-4 rounded-2xl p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-ink-primary">
             {mode === "value"
-              ? "มูลค่าพอร์ต vs เงินลงทุนสุทธิ"
+              ? "มูลค่าพอร์ต vs เงินลงทุนสุทธิ (Line Chart)"
               : "ผลตอบแทน Time-Weighted Return (TWR %) เทียบดัชนี"}
           </h3>
           <p className="text-xs text-ink-secondary">
             {mode === "value"
-              ? "เส้นประแสดงเงินลงทุนสุทธิที่เติมเข้าพอร์ต เพื่อแยกเงินต้นออกจากกำไร"
+              ? "กราฟเส้นคู่เปรียบเทียบมูลค่าพอร์ตกับเงินลงทุนสุทธิ ชี้บนกราฟเพื่อดูส่วนต่างรายวัน"
               : "TWR % ตัดผลของเงินฝาก/ถอนออก เพื่อเปรียบเทียบผลงานกับ S&P 500 และ Nasdaq อย่างยุติธรรม"}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-gold/20 bg-obsidian/80 p-1 text-xs">
+          {/* Sliding Pill Mode Switcher */}
+          <div
+            role="group"
+            aria-label="โหมดกราฟพอร์ต"
+            className="relative grid grid-cols-2 rounded-xl border border-gold/20 bg-obsidian/85 p-1 text-xs"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-gold/20 ring-1 ring-gold/40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                transform: mode === "twr" ? "translate3d(100%, 0, 0)" : "translate3d(0, 0, 0)",
+              }}
+            />
             <button
               type="button"
               onClick={() => setMode("value")}
-              className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                mode === "value"
-                  ? "bg-gold/20 text-gold-soft"
-                  : "text-ink-secondary hover:text-ink-primary"
+              className={`relative z-10 rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                mode === "value" ? "text-gold-soft" : "text-ink-secondary hover:text-ink-primary"
               }`}
             >
               มูลค่า ({currency})
@@ -284,10 +386,8 @@ export function PortfolioChart({
             <button
               type="button"
               onClick={() => setMode("twr")}
-              className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                mode === "twr"
-                  ? "bg-gold/20 text-gold-soft"
-                  : "text-ink-secondary hover:text-ink-primary"
+              className={`relative z-10 rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                mode === "twr" ? "text-gold-soft" : "text-ink-secondary hover:text-ink-primary"
               }`}
             >
               TWR % vs ดัชนี
@@ -298,7 +398,7 @@ export function PortfolioChart({
             aria-label="เลือกช่วงเวลากราฟพอร์ต"
             value={timeframe}
             onChange={(e) => onTimeframeChange(e.target.value as ChartTimeframe)}
-            className="rounded-xl border border-gold/25 bg-obsidian/90 px-3 py-1.5 text-xs font-medium text-ink-primary focus:border-gold focus:outline-none"
+            className="rounded-xl border border-gold/25 bg-obsidian/90 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors focus:border-gold focus:outline-none"
           >
             {TIMEFRAMES.map((tf) => (
               <option key={tf.value} value={tf.value}>
@@ -311,7 +411,7 @@ export function PortfolioChart({
 
       {mode === "twr" ? (
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/20 bg-obsidian/60 px-2.5 py-1 text-ink-secondary">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/20 bg-obsidian/60 px-2.5 py-1 text-ink-secondary transition-colors hover:border-gold/40">
             <input
               type="checkbox"
               checked={showSp500}
@@ -321,7 +421,7 @@ export function PortfolioChart({
             <span className="h-2 w-2 rounded-full bg-gold" />
             <span>S&amp;P 500 (^GSPC)</span>
           </label>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/20 bg-obsidian/60 px-2.5 py-1 text-ink-secondary">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/20 bg-obsidian/60 px-2.5 py-1 text-ink-secondary transition-colors hover:border-gold/40">
             <input
               type="checkbox"
               checked={showNasdaq}
@@ -334,6 +434,86 @@ export function PortfolioChart({
           {loadingBenchmarks ? (
             <span className="text-[11px] text-ink-muted">กำลังโหลดดัชนีอ้างอิง...</span>
           ) : null}
+        </div>
+      ) : null}
+
+      {/* Live Crosshair Hover Readout Bar */}
+      {readout && filteredPoints.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-gold/15 bg-obsidian/75 px-3.5 py-2 text-xs tabular-nums">
+          <span className="font-semibold text-gold-soft">{readout.date}</span>
+          {mode === "value" ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {readout.totalValue !== undefined ? (
+                <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                  <span className="h-2 w-2 rounded-full bg-[#E5C158]" />
+                  มูลค่าพอร์ต:{" "}
+                  <strong className="text-ink-primary">
+                    {formatMoney(readout.totalValue, currency)}
+                  </strong>
+                </span>
+              ) : null}
+              {readout.netInvested !== undefined ? (
+                <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                  <span className="h-0.5 w-3 border-t-2 border-dashed border-[#60A5FA]" />
+                  เงินลงทุนสุทธิ:{" "}
+                  <strong className="text-sky-300">
+                    {formatMoney(readout.netInvested, currency)}
+                  </strong>
+                </span>
+              ) : null}
+              {valueDiff !== null ? (
+                <span
+                  className={`font-semibold ${
+                    valueDiff > 0
+                      ? "text-emerald-profit"
+                      : valueDiff < 0
+                        ? "text-crimson-loss"
+                        : "text-ink-secondary"
+                  }`}
+                >
+                  {valueDiff > 0 ? "+▲ " : valueDiff < 0 ? "-▼ " : ""}
+                  {formatMoney(Math.abs(valueDiff), currency)}
+                  {valueDiffPct !== null
+                    ? ` (${valueDiffPct >= 0 ? "+" : ""}${valueDiffPct.toFixed(2)}%)`
+                    : ""}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {readout.twrPercent !== undefined ? (
+                <span className="text-ink-secondary">
+                  Portfolio:{" "}
+                  <strong
+                    className={
+                      readout.twrPercent >= 0 ? "text-emerald-profit" : "text-crimson-loss"
+                    }
+                  >
+                    {readout.twrPercent >= 0 ? "+" : ""}
+                    {readout.twrPercent.toFixed(2)}%
+                  </strong>
+                </span>
+              ) : null}
+              {readout.sp500Percent !== undefined ? (
+                <span className="text-ink-secondary">
+                  S&amp;P 500:{" "}
+                  <strong className="text-gold-soft">
+                    {readout.sp500Percent >= 0 ? "+" : ""}
+                    {readout.sp500Percent.toFixed(2)}%
+                  </strong>
+                </span>
+              ) : null}
+              {readout.nasdaqPercent !== undefined ? (
+                <span className="text-ink-secondary">
+                  Nasdaq:{" "}
+                  <strong className="text-sky-400">
+                    {readout.nasdaqPercent >= 0 ? "+" : ""}
+                    {readout.nasdaqPercent.toFixed(2)}%
+                  </strong>
+                </span>
+              ) : null}
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -351,17 +531,17 @@ export function PortfolioChart({
           <div
             ref={containerRef}
             className="w-full overflow-hidden rounded-xl border border-gold/15 bg-obsidian"
-            style={{ minHeight: "320px" }}
+            style={{ minHeight: "330px" }}
           />
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-ink-secondary">
             {mode === "value" ? (
               <>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-gold" />
-                  มูลค่าสินทรัพย์รวม
+                  <span className="h-0.5 w-4 rounded-full bg-[#E5C158]" />
+                  มูลค่าพอร์ต (Line)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0.5 w-4 border-t-2 border-dashed border-ink-muted" />
+                  <span className="h-0.5 w-4 border-t-2 border-dashed border-[#60A5FA]" />
                   เงินลงทุนสุทธิ (Net Invested Capital)
                 </span>
               </>

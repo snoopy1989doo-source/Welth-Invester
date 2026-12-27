@@ -295,9 +295,9 @@ export function AppShell({
             type="button"
             aria-label="ปิดเมนู"
             onClick={() => setMoreOpen(false)}
-            className="absolute inset-0 bg-black/70 backdrop-blur-xs"
+            className="animate-backdrop-in absolute inset-0 bg-black/70 backdrop-blur-xs"
           />
-          <div className="surface-card absolute inset-x-0 bottom-0 rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
+          <div className="surface-card animate-sheet-up absolute inset-x-0 bottom-0 rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gold/30 bg-gradient-to-br from-prussian to-obsidian text-xs font-bold text-gold-soft">

@@ -904,9 +904,9 @@ export function CashClient({
           role="dialog"
           aria-modal="true"
           aria-label="สร้างกระเป๋าเงินสด"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
+          <div className="surface-card animate-scale-in w-full max-w-md rounded-2xl p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <div className="flex items-center gap-2">
                 <Wallet className="h-5 w-5 text-gold" />
@@ -1006,9 +1006,9 @@ export function CashClient({
           role="dialog"
           aria-modal="true"
           aria-label="แก้ไขกระเป๋าเงินสด"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
+          className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-obsidian/80 p-4 backdrop-blur-sm"
         >
-          <div className="surface-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
+          <div className="surface-card animate-scale-in w-full max-w-md rounded-2xl p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-gold/15 pb-3">
               <div className="flex items-center gap-2">
                 <Pencil className="h-4 w-4 text-gold" />
